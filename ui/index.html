@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" translate="no">
+<head>
+<meta name="google" content="notranslate">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horizon Agents</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/icons/horizon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/horizon-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="/static/icons/horizon-48.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/icons/horizon-64.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/horizon-192.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/static/icons/horizon-256.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/horizon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#faf9f5">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <!-- 左側欄 -->
+  <aside class="sidebar" id="sidebar">
+    <div class="side-top">
+      <button class="icon-btn" id="btnCollapse" title="收起側欄"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
+      <div class="brand">Horizon Agents</div>
+    </div>
+    <nav class="side-nav">
+      <button class="nav-item" id="btnNew"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>新對話</span></button>
+      <button class="nav-item" id="btnSearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span>搜尋</span></button>
+      <button class="nav-item" id="btnMemory"><svg viewBox="0 0 24 24"><path d="M9 4.5a3 3 0 0 0-3 3v.3a3 3 0 0 0-2 2.8 3 3 0 0 0 1.2 2.4A3 3 0 0 0 7 17.5a3 3 0 0 0 5 1.5V6a2.5 2.5 0 0 0-3-1.5Z"/><path d="M15 4.5a3 3 0 0 1 3 3v.3a3 3 0 0 1 2 2.8 3 3 0 0 1-1.2 2.4A3 3 0 0 1 17 17.5a3 3 0 0 1-5 1.5"/></svg><span>記憶庫</span></button>
+    </nav>
+    <div class="side-search hidden" id="sideSearch"><input id="sessionFilter" placeholder="搜尋會話…"></div>
+    <div class="session-list" id="sessionList"></div>
+    <div class="side-foot" id="sideFoot">
+      <div class="model-chip">
+        <span class="dot" id="footDot"></span>
+        <div class="model-chip-text">
+          <div class="model-name" id="footModel">Qwen4-35B-A3B</div>
+          <div class="model-sub" id="footSub">檢查中…</div>
+        </div>
+        <button class="small-btn" id="btnRuntime">啟動</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 主區域 -->
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn hidden" id="btnExpand" title="展開側欄"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
+      <button class="title-btn" id="titleBtn"><span id="sessionTitle">新對話</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+      <div class="title-menu hidden" id="titleMenu">
+        <button data-act="rename">重新命名</button>
+        <button data-act="newhere">在同一資料夾開新對話</button>
+        <button data-act="reveal">在檔案總管開啟資料夾</button>
+        <button data-act="compact">手動壓縮最舊一輪</button>
+        <button data-act="delete" class="danger">刪除會話</button>
+      </div>
+      <div class="topbar-right">
+        <button class="icon-btn" id="btnDebug" title="調試：查看發給模型的實際內容"><svg viewBox="0 0 24 24"><path d="M9 7.5V6a3 3 0 0 1 6 0v1.5"/><rect x="7" y="7.5" width="10" height="11" rx="5"/><path d="M12 11v7.5M4 10l3 1.5M20 10l-3 1.5M4 18l3-1.5M20 18l-3-1.5M3.5 14H7M17 14h3.5"/></svg></button>
+        <button class="icon-btn" id="btnLog" title="llama-server 日誌"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M8.5 9.5 11 12l-2.5 2.5M13 15h3"/></svg></button>
+        <button class="icon-btn active" id="btnPanel" title="右側面板"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg></button>
+      </div>
+    </header>
+
+    <section class="scroller" id="scroller">
+      <div class="transcript" id="transcript"></div>
+      <div class="empty hidden" id="empty">
+        <div class="empty-sub">這個會話還沒有消息</div>
+      </div>
+      <!-- 新對話：選擇工作資料夾 -->
+      <div class="landing hidden" id="landing">
+        <div class="land-mark">✻</div>
+        <div class="land-card land-folders">
+          <div id="folderList"></div>
+          <div class="land-sep"></div>
+          <button class="land-row land-pick" id="btnPick"><span>選擇資料夾</span><svg class="chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+          <div class="folder-pop hidden" id="folderPop"></div>
+        </div>
+        <button class="land-card land-instr" id="btnInstr"><svg viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5M9 13h6M9 16.5h4"/></svg><span id="instrLabel">新增指示</span><span class="hint" id="instrHint">建立 HORIZON.md</span></button>
+      </div>
+    </section>
+
+    <footer class="composer-wrap">
+      <div class="composer" id="composer">
+        <div class="quote-row hidden" id="quoteRow"></div>
+        <div class="attach-row hidden" id="attachRow"></div>
+        <textarea id="input" rows="1" placeholder="給 Horizon 發送消息（Enter 發送，Shift+Enter 換行，可貼上 / 拖入圖片和文件）"></textarea>
+        <div class="composer-bar">
+          <button class="icon-btn" id="btnAttach" title="附加圖片或文件"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <input type="file" id="fileInput" multiple hidden>
+          <div class="grow"></div>
+          <button class="send-btn" id="btnSend" title="發送" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          <button class="send-btn stop hidden" id="btnStop" title="停止"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="composer-meta">
+        <div class="folder-chip-wrap">
+          <button class="folder-chip" id="folderChip" title=""><svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span id="folderChipName">—</span><svg class="chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+          <div class="folder-menu hidden" id="folderMenu"></div>
+        </div>
+        <span class="meta-model" id="metaModel">Qwen4-35B-A3B</span>
+        <button class="meta-toggle" id="btnLocalOnly" title="開啟後，這個會話絕不調用雲端模型"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>僅本地</span></button>
+        <label class="meta-select">思考
+          <select id="selEffort">
+            <option value="xhigh">極高</option>
+            <option value="high">高</option>
+            <option value="low">低</option>
+            <option value="off">關</option>
+          </select>
+        </label>
+        <label class="meta-select">L1 預算
+          <select id="selBudget">
+            <option value="32768">32K</option>
+            <option value="65536">64K</option>
+            <option value="131072">128K</option>
+            <option value="262144">256K</option>
+          </select>
+        </label>
+        <span class="meta-ctx" id="metaCtx"></span>
+      </div>
+    </footer>
+  </main>
+
+  <!-- 右側面板 -->
+  <aside class="panel" id="panel">
+    <div class="panel-sec">
+      <div class="panel-h">環境</div>
+      <button class="env-row env-btn" id="envFolder" title="在檔案總管中開啟"><svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span class="ellipsis"><span id="envFolderName">—</span><span class="env-dim" id="envFolderParent"></span></span></button>
+      <button class="env-row env-btn" id="envInstr"><svg viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5M9 13h6M9 16.5h4"/></svg><span>指示</span><span class="env-val" id="envInstrVal">新增</span></button>
+      <button class="env-row env-btn" id="envWs" title="Qwen 的工作區：記憶檔案、筆記（點擊在檔案總管開啟）"><svg viewBox="0 0 24 24"><path d="M4 19.5V7l8-3.5L20 7v12.5"/><path d="M9 19.5v-6h6v6M4 19.5h16"/></svg><span>工作區</span><span class="env-val">data\workspace</span></button>
+      <div class="env-row"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.7 5.4 3.7 8.5s-1.2 5.9-3.7 8.5c-2.5-2.6-3.7-5.4-3.7-8.5s1.2-5.9 3.7-8.5z"/></svg><span>介面語言</span>
+        <select class="lang-sel" id="selLang"><option value="zh-Hant">繁體中文</option><option value="zh-Hans">简体中文</option><option value="en">English</option></select></div>
+      <button class="env-row env-btn" id="envMem"><svg viewBox="0 0 24 24"><path d="M9 4.5a3 3 0 0 0-3 3v.3a3 3 0 0 0-2 2.8 3 3 0 0 0 1.2 2.4A3 3 0 0 0 7 17.5a3 3 0 0 0 5 1.5V6a2.5 2.5 0 0 0-3-1.5Z"/><path d="M15 4.5a3 3 0 0 1 3 3v.3a3 3 0 0 1 2 2.8 3 3 0 0 1-1.2 2.4A3 3 0 0 1 17 17.5a3 3 0 0 1-5 1.5"/></svg><span>記憶</span><span class="env-val" id="envMemVal">—</span></button>
+    </div>
+    <div class="panel-sec">
+      <div class="panel-h">模型</div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 16v3.5"/></svg><span>llama-server</span><span class="pill" id="envServer">—</span></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg><span class="ellipsis" id="envModel">—</span></div>
+      <button class="env-row env-btn" id="envSetup" title="硬體偵測、llama.cpp、模型檔和地區"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/></svg><span>硬體與模型設定</span></button>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M4 12h16M4 7h16M4 17h10"/></svg><span>上下文窗口</span><span class="env-val" id="envCtx">—</span></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M13 3.5 5 13.5h6l-1 7 8-10h-6z"/></svg><span>MTP 推測解碼</span><span class="env-val" id="envMtp">—</span></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>視覺（mmproj）</span><span class="env-val" id="envVision">—</span></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="9" cy="17" r="2"/><path d="m7.6 7.2 1 8M8 6.3l8 1.5M10.8 16l5.8-6.6"/></svg><span>向量索引</span><span class="env-val" id="envEmbed">—</span></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg><span>速度</span><span class="env-val" id="envSpeed">—</span></div>
+    </div>
+
+    <div class="panel-sec">
+      <div class="panel-h">雲端協作 <button class="link-btn" id="btnCloud">設定</button></div>
+      <div class="env-row"><svg viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7 9.5a4.5 4.5 0 0 0 0 9z"/></svg><span>運行模式</span><span class="pill" id="cloudMode">—</span></div>
+      <div id="cloudRows"></div>
+    </div>
+
+    <div class="panel-sec">
+      <div class="panel-h">硬體溫度 <span class="env-dim" id="thermalNote" style="margin-left:auto;font-size:12px"></span></div>
+      <div class="thermal" id="thermalBox"></div>
+    </div>
+
+    <div class="panel-sec">
+      <div class="panel-h">背景資訊</div>
+      <div class="ctx-head"><span id="ctxPct">已使用 0%</span><span id="ctxNum">0 / 0</span></div>
+      <div class="ctx-bar" id="ctxBar"></div>
+      <div class="ctx-list" id="ctxList"></div>
+      <div class="ctx-note" id="ctxNote">發送消息後顯示本輪上下文組成。</div>
+    </div>
+
+    <div class="panel-sec">
+      <div class="panel-h">輸出內容 <span class="env-dim" id="outCount" style="margin-left:auto;font-size:12px"></span></div>
+      <div class="out-list" id="outList"><div class="ctx-note">Qwen 在這個會話裏建立或修改的檔案會列在這裏，點擊預覽。</div></div>
+    </div>
+
+    <div class="panel-sec">
+      <div class="panel-h">記憶層級</div>
+      <div class="tier t1"><div class="tier-top"><b>L1 · 活躍工作記憶</b><span id="tierL1">—</span></div><div class="tier-sub">GPU / KV Cache · 當前任務與近期對話</div></div>
+      <div class="tier t2"><div class="tier-top"><b>L2 · 專案記憶</b><span id="tierL2">—</span></div><div class="tier-sub" id="tierL2sub">階段摘要 · 歸檔原文 · 工具輸出</div></div>
+      <div class="tier t3"><div class="tier-top"><b>L3 · 長期記憶</b><span id="tierL3">—</span></div><div class="tier-sub">跨專案經驗 · 決策 · 實驗結果</div></div>
+      <div class="tier t4"><div class="tier-top"><b>L4 · 原始資料</b><span>磁碟</span></div><div class="tier-sub ellipsis" id="tierL4">—</div></div>
+    </div>
+
+    <div class="panel-sec grow-sec">
+      <div class="panel-h">記憶 <button class="link-btn" id="btnAddMem">＋ 新增</button></div>
+      <input class="mem-search" id="memSearch" placeholder="搜尋 L2 / L3…">
+      <div class="mem-list" id="memList"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- 彈窗 -->
+<div class="modal hidden" id="modal">
+  <div class="modal-card">
+    <div class="modal-head"><span id="modalTitle"></span><button class="icon-btn" id="modalClose"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast hidden" id="toast"></div>
+<!-- 選取文字後的浮動工具條 -->
+<div class="sel-pop hidden" id="selPop">
+  <button data-act="quote"><svg viewBox="0 0 24 24"><path d="M7 7h4v4H8.5c0 2 1 3 2.5 3.5M14 7h4v4h-2.5c0 2 1 3 2.5 3.5"/></svg>引用</button>
+  <span class="sep"></span>
+  <button data-act="copy"><svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>複製</button>
+</div>
+<script src="/static/t2s-data.js"></script>
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

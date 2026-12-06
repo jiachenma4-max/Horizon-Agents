@@ -1,0 +1,29 @@
+# 個人設定（路徑、地區、調好的參數）：由首次設定頁或安裝程式生成；範本見 config.example.json
+config.json
+
+# 安裝程式下載的 Python / Node.js / llama.cpp / 虛擬環境
+runtime/
+.venv/
+launcher/python.txt
+launcher/lhm.txt
+installer/payload.zip
+installer/build/
+
+# 執行時資料：資料庫、記憶、對話圖片、KV 存檔、日誌、加密金鑰、Edge 設定檔……都是私人資料，不進版本庫
+data/
+.cache/
+plugins/*.local.py
+
+# Python
+__pycache__/
+*.pyc
+
+# 編譯產物（用 launcher\build.cmd 重新生成）
+*.exe
+launcher/icon-codex/*.tmp
+launcher/icon-codex/codex.log
+.claude/
+*.bak
+
+# 同步到 GitHub 版本時的隱私檢查字串（見 tools/publish.py）
+.publish-private.txt

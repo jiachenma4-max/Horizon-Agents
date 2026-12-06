@@ -1,0 +1,4 @@
+# 可選：本機向量檢索（EmbeddingGemma）。體積大（PyTorch），建議裝在獨立的虛擬環境，
+# 再把 config.json → embedding.python 指向它。
+torch>=2.4
+sentence-transformers>=3.0

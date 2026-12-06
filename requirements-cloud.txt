@@ -1,0 +1,3 @@
+# 可選：雲端顧問（Claude / GPT）的官方 SDK。Codex 顧問用的是 Codex CLI，不需要這些。
+anthropic>=0.60
+openai>=1.66         # 用到 Responses API

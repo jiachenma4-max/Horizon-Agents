@@ -1,0 +1,6 @@
+# 核心功能只用 Python 標準庫（3.10+，需要 tkinter）。下面是「讀文件」需要的套件，安裝程式預設會裝：
+#   python -m pip install -r requirements.txt
+pymupdf>=1.24        # PDF（AGPL-3.0，見 THIRD_PARTY_NOTICES.md）
+python-docx>=1.1     # Word .docx
+openpyxl>=3.1        # Excel .xlsx
+python-pptx>=1.0     # PowerPoint .pptx
