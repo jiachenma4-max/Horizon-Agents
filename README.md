@@ -29,9 +29,30 @@
 1. 選安裝位置（預設在你自己的使用者資料夾，不需要管理員權限）和所在地區（中國大陸會自動改用國內鏡像下載）；
 2. 安裝程式會先找電腦上已有的 **Python 3.10+** 和 **Node.js 18+**，有就直接用，沒有就下載官方版本（只給 Horizon 用，不改系統 PATH）；
    再按你的顯示卡下載對應的 **llama.cpp** 官方構建，按硬體推算參數；
-3. 第一次打開 Horizon 時會顯示「硬體與模型設定」頁，選擇 Qwen4-35B-A3B 的 GGUF 模型檔（還沒有的話頁面上有下載連結），就能開始用。
+3. 第一次打開 Horizon 時會顯示「硬體與模型設定」頁：它會自動找到電腦上已有的 Qwen4-35B-A3B；沒有的話，在頁面上直接下載（見下方「模型」），就能開始用。
 
 下載的檔案都會校驗：Python 安裝檔驗證 Python Software Foundation 的數位簽章；Node.js 按官方 SHASUMS256.txt；llama.cpp 按 GitHub 提供的 SHA256。
+
+## 模型
+
+Horizon 只支援 **Qwen4-35B-A3B**。推薦用 llama.cpp 官方組織發佈的 [`ggml-org/Qwen4-35B-A3B-GGUF`](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF)
+的 **Q4_K**（三個分卷共約 30.7GB）+ 視覺 **mmproj Q8_0**（0.6GB）；MTP 草稿模型可選。Horizon 的參數都是用這一份實測的。
+
+**自動辨認**：設定頁會在常見位置（下載資料夾、`models\`、LM Studio / Hugging Face / ModelScope 的快取、Ollama）
+和每個固定磁碟往下 3 層找 GGUF，**讀檔頭**判斷是不是 Qwen4-35B-A3B（看模型名稱、架構、專家數），改過檔名也認得出來；
+同一資料夾裏的 mmproj 和 MTP 也用檔頭確認後自動帶上。找不到時可以按「瀏覽…」手動選。
+
+**沒有就直接下載**（設定頁 →「下載模型」）：
+
+- 來源：Hugging Face 或 ModelScope（魔搭）。兩邊都是同一個 `ggml-org` 倉庫；地區選中國大陸時預設用 ModelScope。
+- 版本：按你的顯存 + 記憶體推薦。放得下 Q4_K 就用 Q4_K；放不下會改推薦更小的量化，並提醒「不是 Horizon 實測用的版本」。
+- 會先列出要下載的檔案、總大小和磁碟剩餘空間；空間不夠就不開始。
+- **斷點續傳**：網路中斷會自動重試；按「暫停」或關掉程式後，下次從斷點繼續。
+- **逐檔 SHA256 校驗**（用倉庫提供的校驗值）：對不上就刪掉重下，壞檔不會留下來。下載完自動填進設定。
+- 「搜尋其他倉庫」可以選 unsloth、bartowski、lmstudio-community 等知名量化者的版本；去審查、蒸餾、合併過的改版會標成「非官方改版」並提示。
+
+命令列：`python -m harness setup --download-model`（可加 `--quant Q4_K`、`--source modelscope`），再執行一次會從斷點繼續。
+模型預設存到安裝目錄的 `models\`（不進版本庫）。
 
 **從原始碼執行**：
 

@@ -49,10 +49,32 @@ Windows 10 / 11 only (the launcher, installer, DPAPI key storage and sensors are
 1. Choose the install folder (defaults to your user folder; no admin rights needed) and your region (Mainland China switches downloads to domestic mirrors).
 2. Setup looks for an existing **Python 3.10+** and **Node.js 18+** and uses them; if missing, it downloads the official builds
    (for Horizon only — your system PATH is not changed). It then downloads the official **llama.cpp** build for your GPU and sizes the settings for your hardware.
-3. On first start, Horizon shows a "Hardware & model setup" page. Pick your Qwen4-35B-A3B GGUF file (the page links to download pages) and you're ready.
+3. On first start, Horizon shows a "Hardware & model setup" page. It finds a Qwen4-35B-A3B already on your PC, or downloads it right there (see *Model* below).
 
 Every download is verified: the Python installer's Authenticode signature (Python Software Foundation), Node.js against the official SHASUMS256.txt,
 and llama.cpp against the SHA256 that GitHub publishes for each release asset.
+
+## Model
+
+Horizon supports **Qwen4-35B-A3B** only. The recommended files are **Q4_K** (three parts, about 30.7GB) plus the **mmproj Q8_0** vision
+projector (0.6GB) from the llama.cpp organisation's [`ggml-org/Qwen4-35B-A3B-GGUF`](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF);
+the MTP draft model is optional. All of Horizon's settings were measured with these files.
+
+**Detection**: the setup page looks in the usual places (Downloads, `models\`, LM Studio / Hugging Face / ModelScope caches, Ollama)
+and three levels deep on every fixed drive, and **reads the GGUF header** (model name, architecture, expert counts) to recognise
+Qwen4-35B-A3B even if the file was renamed. An mmproj and MTP file in the same folder are confirmed by header and picked up too.
+
+**Download it in the app** (setup page → *Download the model*):
+
+- Source: Hugging Face or ModelScope — the same `ggml-org` repo on both; Mainland China defaults to ModelScope.
+- Quant: chosen from your VRAM + RAM. Q4_K if it fits; otherwise a smaller quant, with a note that it isn't the tuned one.
+- It lists the files, the total size and the free disk space first, and won't start if the disk is too small.
+- **Resumable**: network drops are retried; pause or quit and it continues where it stopped.
+- **Every file is SHA256-checked** against the repo's hashes; a bad file is deleted and fetched again. The model is selected automatically when done.
+- *Find other repos* offers well-known quantizers (unsloth, bartowski, lmstudio-community); uncensored / distilled / merged variants are labelled as unofficial.
+
+Command line: `python -m harness setup --download-model` (optionally `--quant Q4_K`, `--source modelscope`); run it again to resume.
+Models go to `models\` in the install folder (not tracked by git).
 
 **From source**:
 

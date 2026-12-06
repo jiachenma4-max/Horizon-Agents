@@ -731,14 +731,14 @@ class Wizard : Form
             "  • 偵測電腦上已有的 Python 和 Node.js，有就直接用，沒有就下載官方版本；\r\n" +
             "  • 偵測 CPU（Intel / AMD / ARM）和顯示卡（NVIDIA / AMD / Intel），下載對應的 llama.cpp 推理引擎；\r\n" +
             "  • 按顯存和記憶體推算上下文長度、線程數等參數。\r\n\r\n" +
-            "模型權重（Qwen4-35B-A3B GGUF，約 33GB）需要另外下載；建議顯存 + 記憶體合計至少 48GB。\r\n\r\n" +
+            "模型（Qwen4-35B-A3B，約 31GB）：電腦上已有的會自動找到；沒有的話，第一次打開時可以在設定頁直接下載（可續傳、逐檔校驗）。建議顯存 + 記憶體合計至少 48GB。\r\n\r\n" +
             "Horizon Agents 是自由軟體，以 GNU 通用公共授權條款第 3 版（GPL-3.0）發佈，不提供任何擔保。完整條款見安裝目錄裏的 LICENSE；用到的第三方軟體見 THIRD_PARTY_NOTICES.md。",
             "A local AI agent built specifically for Qwen4-35B-A3B: four-tier memory, virtual context scheduling, local execution and a thermal guard, with a Claude Code-style interface.\r\n\r\n" +
             "This setup will:\r\n" +
             "  • use the Python and Node.js already on this PC, or download the official versions;\r\n" +
             "  • detect your CPU (Intel / AMD / ARM) and GPU (NVIDIA / AMD / Intel) and download the matching llama.cpp build;\r\n" +
             "  • size the context length, thread count and other settings from your VRAM and RAM.\r\n\r\n" +
-            "The model weights (Qwen4-35B-A3B GGUF, about 33GB) are downloaded separately; VRAM + RAM of at least 48GB is recommended.\r\n\r\n" +
+            "The model (Qwen4-35B-A3B, about 31GB) is found automatically if it's already on this PC; otherwise download it from the setup page on first start (resumable, SHA256-checked). VRAM + RAM of at least 48GB is recommended.\r\n\r\n" +
             "Horizon Agents is free software under the GNU General Public License v3 (GPL-3.0), with NO WARRANTY. See LICENSE in the install folder, and THIRD_PARTY_NOTICES.md for third-party software."),
             28, 70, 620, 380, false);
         return p;
@@ -851,9 +851,9 @@ class Wizard : Form
         Label h = Lbl(p, L.T("安裝完成", "Installation complete"), 28, 24, 600, 34, false);
         h.Font = new Font(Font.FontFamily, 16f, FontStyle.Bold);
         Lbl(p, L.T(
-            "第一次打開時，Horizon 會顯示「硬體與模型設定」頁：確認推理引擎，選擇 Qwen4-35B-A3B 的 GGUF 模型檔（還沒有的話，頁面上有下載連結）。\r\n\r\n" +
+            "第一次打開時，Horizon 會顯示「硬體與模型設定」頁：確認推理引擎，確認找到的 Qwen4-35B-A3B 模型；還沒有的話，在同一頁按「下載模型」（約 31GB，可暫停、續傳）。\r\n\r\n" +
             "之後雙擊桌面或開始選單裏的 Horizon Agents 就能使用。解除安裝：Windows「設定 → 應用程式」，或執行安裝目錄裏的 Uninstall.exe（你的對話和記憶可以選擇保留）。",
-            "On first start Horizon shows its \"Hardware & model setup\" page: confirm the inference engine and pick the Qwen4-35B-A3B GGUF model file (the page links to download pages if you don't have it yet).\r\n\r\n" +
+            "On first start Horizon shows its \"Hardware & model setup\" page: confirm the inference engine and check the Qwen4-35B-A3B model it found; if you don't have it yet, use *Download the model* on the same page (about 31GB, pause and resume any time).\r\n\r\n" +
             "After that, open Horizon Agents from the desktop or Start menu. To uninstall: Windows Settings → Apps, or run Uninstall.exe in the install folder (you can keep your chats and memories)."),
             28, 70, 620, 160, false);
         cLaunch = Chk(p, L.T("現在啟動 Horizon Agents", "Start Horizon Agents now"), 28, 240, 400, true);

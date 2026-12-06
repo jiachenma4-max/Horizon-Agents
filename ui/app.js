@@ -939,6 +939,7 @@ async function openSetup(auto, refresh) {
   const models = uniq([cur.model, ...d.models.map((m) => m.path)]);
   const opts = (xs, sel) => xs.map((x) => `<option ${x === sel ? "selected" : ""}>${esc(x)}</option>`).join("");
   const known = d.regions.some(([c]) => c === cur.region);
+  const dl = d.download;
   const norm = (p) => (p || "").replace(/\//g, "\\").toLowerCase();
   const models2 = models.filter((m, i) => models.findIndex((x) => norm(x) === norm(m)) === i);
   models.length = 0; models.push(...models2);
@@ -956,8 +957,20 @@ async function openSetup(auto, refresh) {
     <div class="note">從 GitHub 的 ggml-org/llama.cpp 下載最新的官方 Release，按 GitHub 提供的 SHA256 校驗後解壓到安裝目錄的 runtime\\llama.cpp。</div>
     <h4>3. 模型（Qwen4-35B-A3B GGUF）</h4>
     <div class="row2"><select id="suModel" style="flex:1;min-width:240px">${models.length ? opts(models, cur.model) : `<option value="">（沒有在常見位置找到）</option>`}</select><button class="btn" id="suPickModel">瀏覽…</button></div>
-    <div class="note">${t("分卷模型選第一個（-00001-of-）。同一資料夾裏的視覺 mmproj 和 MTP 會自動帶上。下載頁：", "For split models pick the first part (-00001-of-). A vision mmproj and MTP file in the same folder are picked up automatically. Download pages: ")}<a href="${esc(d.model_pages.huggingface)}" target="_blank" rel="noopener">Hugging Face</a> · <a href="${esc(d.model_pages.modelscope)}" target="_blank" rel="noopener">ModelScope</a></div>
-    ${cur.target_model === false ? `<div class="warnbox">這個檔名看起來不是 Qwen4-35B-A3B。Horizon Agents 只針對這個模型適配（思考開關、對話模板、預算參數），其他模型可能無法正常工作。</div>` : ""}
+    <div class="note" id="suModelInfo"></div>
+    ${cur.target_model === false ? `<div class="warnbox">${t("這個檔案的檔頭顯示它不是 Qwen4-35B-A3B。Horizon Agents 只針對這個模型適配（思考開關、對話模板、預算參數），其他模型可能無法正常工作。", "This file's header says it is not Qwen4-35B-A3B. Horizon Agents is tuned for that model only (thinking switch, chat template, budgets); other models may not work.")}</div>` : ""}
+    <details class="pcard" id="suDl" ${models.length ? "" : "open"}><summary><b>${t("下載模型", "Download the model")}</b> <span class="note">${t(`推薦：${esc(dl.repo)} 的 Q4_K + 視覺 mmproj，約 31GB，可續傳、逐檔 SHA256 校驗`, `recommended: Q4_K + vision mmproj from ${esc(dl.repo)}, about 31GB, resumable, SHA256-checked per file`)}</span></summary>
+      <div class="row2"><span class="note" style="width:64px">${t("來源", "Source")}</span><select id="dlSource">${Object.entries(dl.sources).map(([k, v]) => `<option value="${k}" ${k === dl.source ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+        <span class="note">${t("中國大陸建議用 ModelScope", "ModelScope is faster in Mainland China")}</span></div>
+      <div class="row2"><span class="note" style="width:64px">${t("倉庫", "Repo")}</span><select id="dlRepo" style="flex:1;min-width:240px"><option value="${esc(dl.repo)}">${esc(dl.repo)} ${t("（llama.cpp 官方，推薦）", "(llama.cpp official, recommended)")}</option></select><button class="btn" id="dlSearch">${t("搜尋其他倉庫", "Find other repos")}</button></div>
+      <div class="row2"><span class="note" style="width:64px">${t("版本", "Quant")}</span><select id="dlQuant" style="min-width:240px"><option>${t("讀取中…", "Loading…")}</option></select>
+        <label class="inline"><input type="checkbox" id="dlMmproj" checked> ${t("視覺 mmproj（看圖用）", "vision mmproj (images)")}</label>
+        <label class="inline"><input type="checkbox" id="dlMtp"> ${t("MTP 草稿模型（可選）", "MTP draft model (optional)")}</label></div>
+      <div class="row2"><span class="note" style="width:64px">${t("存放位置", "Save to")}</span><input type="text" id="dlDest" value="${esc(dl.dest)}" style="flex:1;min-width:240px"><button class="btn" id="dlPickDest">${t("瀏覽…", "Browse…")}</button></div>
+      <div class="note" id="dlPlan"></div>
+      <div class="row2"><button class="btn primary" id="dlStart">${t("開始下載", "Start download")}</button><button class="btn" id="dlCancel" style="display:none">${t("暫停", "Pause")}</button><span class="note" id="dlStatus"></span></div>
+      <div class="tbar" style="height:6px;border-radius:3px;background:var(--border);overflow:hidden"><div id="dlBar" style="height:100%;width:0;background:var(--accent, #d97757)"></div></div>
+    </details>
     <h4>4. 所在地區</h4>
     <div class="row2"><select id="suRegion"><option value="">請選擇…</option>${d.regions.map(([c, zh, e]) => `<option value="${c}" ${c === cur.region ? "selected" : ""}>${esc(t(zh, e))} (${c})</option>`).join("")}<option value="OTHER" ${cur.region && !known ? "selected" : ""}>其他</option></select>
       <input type="text" id="suRegionOther" maxlength="2" placeholder="兩位代碼" value="${cur.region && !known ? esc(cur.region) : ""}" style="width:90px;text-transform:uppercase"></div>
@@ -968,7 +981,81 @@ async function openSetup(auto, refresh) {
   const addOpt = (sel, path) => { const s = $(sel); if (![...s.options].some((o) => o.value === path)) s.prepend(new Option(path, path)); s.value = path; };
   $("#suRescan").onclick = () => openSetup(auto, true);
   $("#suPickServer").onclick = async () => { const x = await api("/api/setup/pick", { method: "POST", body: { kind: "server" } }); if (x.path) addOpt("#suServer", x.path); };
-  $("#suPickModel").onclick = async () => { const x = await api("/api/setup/pick", { method: "POST", body: { kind: "model" } }); if (x.path) addOpt("#suModel", x.path); };
+  $("#suPickModel").onclick = async () => { const x = await api("/api/setup/pick", { method: "POST", body: { kind: "model" } }); if (x.path) { addOpt("#suModel", x.path); modelInfo(); } };
+  // 選中的模型：檔頭辨認結果、大小、同資料夾有沒有 mmproj / MTP
+  const modelInfo = () => {
+    const m = d.models.find((x) => norm(x.path) === norm($("#suModel").value));
+    $("#suModelInfo").textContent = m ? t(`已用檔頭確認是 ${m.name} · ${m.gb} GB · 視覺 mmproj ${m.mmproj ? "✓" : "✗（看不了圖）"} · MTP ${m.mtp ? "✓" : "—"}`,
+      `Header confirms ${m.name} · ${m.gb} GB · vision mmproj ${m.mmproj ? "✓" : "✗ (no images)"} · MTP ${m.mtp ? "✓" : "—"}`)
+      : $("#suModel").value ? t("分卷模型選第一個（-00001-of-）；同一資料夾裏的 mmproj 和 MTP 會自動帶上。", "For split models pick the first part (-00001-of-); mmproj and MTP files in the same folder are picked up automatically.")
+      : t("在常見位置和各個磁碟（往下 3 層）都沒有找到。可以按「瀏覽…」手動選，或在下面直接下載。", "Not found in the usual places or on your drives (3 levels deep). Browse for it, or download it below.");
+  };
+  $("#suModel").onchange = modelInfo;
+  modelInfo();
+
+  // ---- 下載模型 ----
+  const gb = (x) => (x / 2 ** 30).toFixed(1);
+  const setJob = (j) => {
+    const run = j.running;
+    $("#dlStart").style.display = run ? "none" : "";
+    $("#dlCancel").style.display = run ? "" : "none";
+    const pct = j.total ? (100 * j.done) / j.total : 0;
+    $("#dlBar").style.width = pct.toFixed(1) + "%";
+    const eta = j.eta ? (j.eta > 3600 ? t(`剩約 ${(j.eta / 3600).toFixed(1)} 小時`, `about ${(j.eta / 3600).toFixed(1)} h left`) : t(`剩約 ${Math.ceil(j.eta / 60)} 分鐘`, `about ${Math.ceil(j.eta / 60)} min left`)) : "";
+    $("#dlStatus").textContent = j.phase === "error" ? t("失敗：", "Failed: ") + j.error
+      : j.phase === "done" ? t("下載完成，已校驗並填入設定", "Done, verified and selected")
+      : j.phase === "cancelled" ? t("已暫停，再按「開始下載」會從斷點繼續", "Paused; Start resumes where it stopped")
+      : run ? `${pct.toFixed(1)}% · ${gb(j.done)} / ${gb(j.total)} GB` + (j.speed ? ` · ${(j.speed / 2 ** 20).toFixed(1)} MB/s` : "") + (eta ? " · " + eta : "") + (j.file ? " · " + j.file : "") : "";
+    if (j.phase === "done" && j.result) { addOpt("#suModel", j.result); $("#suTune").checked = true; modelInfo(); }
+  };
+  const poll = async () => {
+    const j = await api("/api/setup/models/job").catch(() => null);
+    if (!j || !$("#dlStatus")) return;
+    setJob(j);
+    if (j.running) setTimeout(poll, 1000);
+  };
+  const loadPlan = async (keepQuant) => {
+    const q = new URLSearchParams({ source: $("#dlSource").value, repo: $("#dlRepo").value, dest: $("#dlDest").value,
+      mmproj: $("#dlMmproj").checked ? "1" : "0", mtp: $("#dlMtp").checked ? "1" : "0" });
+    if (keepQuant && $("#dlQuant").value) q.set("quant", $("#dlQuant").value);
+    $("#dlPlan").textContent = t("讀取檔案清單…", "Reading the file list…");
+    try {
+      const p = await api("/api/setup/models/plan?" + q);
+      $("#dlQuant").innerHTML = p.quants.map((x) => `<option value="${esc(x.quant)}" ${x.quant === p.quant ? "selected" : ""}>${esc([x.quant, ...x.aliases].join(" = "))} · ${x.gb} GB${x.quant === p.recommended ? t("（推薦）", " (recommended)") : ""}${x.fits ? "" : t("（記憶體不夠）", " (too big)")}</option>`).join("");
+      $("#dlMmproj").disabled = !p.has_mmproj; $("#dlMtp").disabled = !p.has_mtp;
+      const room = p.free_gb != null ? (p.free_gb < p.total_gb + 1 ? t(`⚠ 磁碟只剩 ${p.free_gb} GB，不夠`, `⚠ only ${p.free_gb} GB free, not enough`) : t(`磁碟可用 ${p.free_gb} GB`, `${p.free_gb} GB free`)) : "";
+      $("#dlPlan").innerHTML = `${t("要下載", "Will download")} ${p.files.length} ${t("個檔案，共", "files,")} <b>${p.total_gb} GB</b> · ${room} · <a href="${esc(p.page)}" target="_blank" rel="noopener">${t("在瀏覽器打開倉庫頁", "Open the repo page")}</a><br>`
+        + p.files.map((f) => `${esc(f.path)}（${f.gb} GB）`).join("<br>")
+        + p.warnings.map((w) => `<div class="warnbox" style="margin-top:6px">${esc(w)}</div>`).join("")
+        + ($("#dlRepo").selectedOptions[0]?.dataset.trusted === "0" ? `<div class="warnbox" style="margin-top:6px">${t("這個倉庫不是 llama.cpp 官方或知名量化者發佈的，可能是去審查、蒸餾或合併過的改版，行為和官方模型不同。", "This repo is not from llama.cpp or a well-known quantizer; it may be an uncensored, distilled or merged variant that behaves differently from the official model.")}</div>` : "");
+    } catch (e) { $("#dlPlan").textContent = t("讀不到檔案清單：", "Could not read the file list: ") + e.message; }
+  };
+  $("#dlSource").onchange = () => loadPlan(false);
+  $("#dlRepo").onchange = () => { $("#dlDest").value = $("#dlDest").value.replace(/[^\\/]+$/, $("#dlRepo").value.split("/")[1]); loadPlan(false); };
+  $("#dlQuant").onchange = () => loadPlan(true);
+  $("#dlMmproj").onchange = $("#dlMtp").onchange = () => loadPlan(true);
+  $("#dlDest").onchange = () => loadPlan(true);
+  $("#dlPickDest").onclick = async () => { const x = await api("/api/setup/pick", { method: "POST", body: { kind: "folder", initial: $("#dlDest").value } }); if (x.path) { $("#dlDest").value = x.path; loadPlan(true); } };
+  $("#dlSearch").onclick = async () => {
+    $("#dlSearch").disabled = true;
+    try {
+      const r = await api("/api/setup/models/search?source=" + $("#dlSource").value);
+      const cur = $("#dlRepo").value;
+      $("#dlRepo").innerHTML = r.repos.map((x) => `<option value="${esc(x.repo)}" data-trusted="${x.trusted ? 1 : 0}">${esc(x.repo)}${x.repo === dl.repo ? t("（llama.cpp 官方，推薦）", " (llama.cpp official, recommended)") : x.trusted ? "" : t("（非官方改版）", " (unofficial variant)")}${x.downloads ? " · " + fmt(x.downloads) + t(" 次下載", " downloads") : ""}</option>`).join("");
+      $("#dlRepo").value = cur;
+    } catch (e) { toast(e.message); }
+    $("#dlSearch").disabled = false;
+  };
+  $("#dlStart").onclick = async () => {
+    await api("/api/setup/models/download", { method: "POST", body: { source: $("#dlSource").value, repo: $("#dlRepo").value, quant: $("#dlQuant").value,
+      mmproj: $("#dlMmproj").checked, mtp: $("#dlMtp").checked, dest: $("#dlDest").value } });
+    poll();
+  };
+  $("#dlCancel").onclick = () => api("/api/setup/models/cancel", { method: "POST" });
+  $("#suDl").addEventListener("toggle", () => { if ($("#suDl").open && !$("#dlQuant").dataset.loaded) { $("#dlQuant").dataset.loaded = 1; loadPlan(false); } });
+  if ($("#suDl").open) { $("#dlQuant").dataset.loaded = 1; loadPlan(false); }
+  setJob(dl.job);
+  if (dl.job.running) poll();
   $("#suFetch").onclick = async () => {
     $("#suFetch").disabled = true;
     await api("/api/setup/fetch-llama", { method: "POST", body: { backend: $("#suBackend").value } });

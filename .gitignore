@@ -3,6 +3,10 @@ config.json
 
 # 安裝程式下載的 Python / Node.js / llama.cpp / 虛擬環境
 runtime/
+# 下載的模型權重（幾十 GB）
+models/
+*.gguf
+*.gguf.part
 .venv/
 launcher/python.txt
 launcher/lhm.txt

@@ -29,7 +29,7 @@ This repository and the installer **do not bundle** any of the third-party progr
 
 | 模型 Model | 用途 | 授權 License | 取得方式 |
 |---|---|---|---|
-| Qwen4-35B-A3B（GGUF，含視覺 mmproj、可選 MTP） | 主模型 / main model | 以模型發佈頁（model card）上的授權為準 / see the model card | 使用者自己從 Hugging Face / ModelScope 下載，Horizon 不分發 |
+| Qwen4-35B-A3B（GGUF，含視覺 mmproj、可選 MTP） | 主模型 / main model | 推薦檔案的 GGUF 中繼資料標示 Apache-2.0；以模型發佈頁（model card）為準 / Apache-2.0 per the GGUF metadata of the recommended files; the model card is authoritative | 使用者在設定頁按下載後，從 Hugging Face 或 ModelScope 的 `ggml-org/Qwen4-35B-A3B-GGUF`（或使用者選的倉庫）下載到自己的電腦，逐檔 SHA256 校驗；Horizon 不分發 |
 | EmbeddingGemma（可選） | 本機向量檢索 / local embeddings | Gemma Terms of Use | 使用者自己下載，預設關閉 |
 
 ## Python 套件（可選）/ Python packages (optional)
@@ -78,6 +78,7 @@ These are third-party services under their own terms and region restrictions; Ho
 | OpenAI API、[Codex CLI](https://github.com/openai/codex)（Apache-2.0） | 雲端顧問、網路搜尋、產出檔案 | OpenAI 條款 |
 | DeepSeek 搜尋 API、百度千帆搜尋、Brave Search API | `web_search` | 各自的服務條款 |
 | GitHub Releases API | 下載 llama.cpp | GitHub 條款 |
+| Hugging Face Hub API、ModelScope（魔搭）API | 搜尋倉庫、列出檔案、下載模型 | 各自的服務條款 |
 | npmmirror、清華大學 TUNA PyPI 鏡像 | 中國大陸下載來源 | 各鏡像站的使用條款 |
 
 ## 其他 / Other

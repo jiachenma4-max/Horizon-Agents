@@ -4,6 +4,7 @@ import json
 import os
 import mimetypes
 import re
+import shutil
 import sys
 import threading
 import time
@@ -320,6 +321,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, firstrun.status(APP.cfg, refresh=bool(q.get("refresh"))))
             if p == "/api/setup/job":
                 return self._send(200, dict(firstrun.JOB))
+            if p == "/api/setup/models/search":
+                from . import models as M
+                return self._send(200, {"repos": M.search(q.get("source", ["huggingface"])[0])})
+            if p == "/api/setup/models/plan":
+                from . import models as M
+                src, repo = q.get("source", ["huggingface"])[0], q.get("repo", [M.DEFAULT_REPO])[0]
+                plan = M.plan(M.list_files(src, repo), quant=q.get("quant", [None])[0],
+                              want_mmproj=q.get("mmproj", ["1"])[0] == "1", want_mtp=q.get("mtp", ["0"])[0] == "1")
+                dest = Path(q.get("dest", [M.default_dest(repo)])[0])
+                anc = next((x for x in [dest, *dest.parents] if x.exists()), None)
+                plan["free_gb"] = round(shutil.disk_usage(anc).free / 2 ** 30, 1) if anc else None
+                plan["page"] = M.SOURCES[src]["page"].format(repo=repo)
+                plan["files"] = [{"path": f["path"], "gb": round(f["size"] / 2 ** 30, 2)} for f in plan["files"]]
+                return self._send(200, plan)
+            if p == "/api/setup/models/job":
+                from . import models as M
+                return self._send(200, M.public_job())
             if p == "/api/sessions":
                 return self._send(200, APP.store.list_sessions())
             if p == "/api/cloud":
@@ -422,8 +440,20 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/runtime/stop":
                 return self._send(200, APP.runtime.stop())
             if p == "/api/setup/pick":
-                path = firstrun.pick_file("server" if body.get("kind") == "server" else "model", body.get("initial"))
+                if body.get("kind") == "folder":
+                    path = fd.pick(body.get("initial"))
+                else:
+                    path = firstrun.pick_file("server" if body.get("kind") == "server" else "model", body.get("initial"))
                 return self._send(200, {"path": path} if path else {"cancelled": True})
+            if p == "/api/setup/models/download":
+                from . import models as M
+                return self._send(200, M.start_job(body.get("source") or "huggingface", body.get("repo") or M.DEFAULT_REPO,
+                                                   body.get("quant"), bool(body.get("mmproj", True)), bool(body.get("mtp")),
+                                                   body.get("dest") or M.default_dest(body.get("repo") or M.DEFAULT_REPO),
+                                                   on_done=lambda path: firstrun.apply(APP.cfg, model=path, tune=True)))
+            if p == "/api/setup/models/cancel":
+                from . import models as M
+                return self._send(200, M.cancel_job())
             if p == "/api/setup/fetch-llama":
                 return self._send(200, firstrun.start_fetch_job(APP.cfg, body.get("backend") or "auto"))
             if p == "/api/setup/apply":

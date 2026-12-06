@@ -453,31 +453,9 @@ def model_size_gb(model):
 
 
 def find_models(extra_dirs=(), max_depth=4):
-    """在常見位置找 Qwen4-35B-A3B 的 GGUF（只看檔名，不讀內容）。"""
-    from .config import ROOT
-    home = Path.home()
-    dirs = [ROOT / "models", ROOT.parent, home / "Downloads", home / "models", home / ".lmstudio" / "models",
-            home / ".cache" / "lm-studio" / "models", home / ".cache" / "huggingface" / "hub", home / ".cache" / "modelscope" / "hub"]
-    dirs += [Path(d) for d in extra_dirs if d]
-    found, seen = [], set()
-    for base in dirs:
-        if not base.is_dir():
-            continue
-        base_depth = len(base.parts)
-        for cur, subdirs, files in os.walk(base):
-            if len(Path(cur).parts) - base_depth >= max_depth:
-                subdirs[:] = []
-            subdirs[:] = [s for s in subdirs if not s.startswith(".") or s in (".lmstudio", ".cache")]
-            for f in files:
-                n = f.lower()
-                if not n.endswith(".gguf") or n.startswith(("mmproj", "mtp")) or re.search(r"-0000[2-9]-of-", n):
-                    continue
-                p = Path(cur) / f
-                if not is_target_model(p) or str(p).lower() in seen:
-                    continue
-                seen.add(str(p).lower())
-                found.append({"path": str(p), "gb": round(model_size_gb(p), 1), **model_siblings(p)})
-    return found
+    """在本機找 Qwen4-35B-A3B（讀檔頭辨認）。實作在 models.find_local。"""
+    from .models import find_local
+    return find_local(extra_dirs)
 
 
 def find_servers():

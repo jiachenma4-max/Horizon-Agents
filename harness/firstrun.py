@@ -22,7 +22,9 @@ import zipfile
 from pathlib import Path
 
 from . import config as C
+from . import gguf
 from . import hardware as HW
+from . import models as M
 
 # 每個構建都是一個 b<編號> 的 Release，而且標成 pre-release（所以不能用 /releases/latest，它會跳過 pre-release）
 RELEASE_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15"
@@ -36,10 +38,10 @@ REGIONS = [("TW", "台灣", "Taiwan"), ("HK", "香港", "Hong Kong"), ("MO", "�
            ("CA", "加拿大", "Canada"), ("GB", "英國", "United Kingdom"), ("DE", "德國", "Germany"), ("FR", "法國", "France"),
            ("NL", "荷蘭", "Netherlands"), ("ES", "西班牙", "Spain"), ("IT", "義大利", "Italy"), ("BR", "巴西", "Brazil")]
 
-# 模型下載頁：只給搜尋頁，不寫死某個倉庫（權重由使用者自己挑選和下載）
+# 模型下載頁（介面上「在瀏覽器打開」用）；程式內下載見 models.py
 MODEL_PAGES = {
-    "huggingface": "https://huggingface.co/models?search=Qwen4-35B-A3B%20GGUF",
-    "modelscope": "https://modelscope.cn/search?search=Qwen4-35B-A3B%20GGUF",
+    "huggingface": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "modelscope": "https://modelscope.cn/models/ggml-org/Qwen4-35B-A3B-GGUF",
 }
 
 LLAMA_DIR = C.ROOT / "runtime" / "llama.cpp"
@@ -72,12 +74,23 @@ def status(cfg, refresh=False):
     return {
         "needed": bool(problems(cfg)), "problems": problems(cfg),
         "hardware": hw, "summary": HW.describe(hw), "recommend": rec, "backends": HW.BACKENDS,
-        "servers": HW.find_servers(), "models": HW.find_models([str(Path(model).parent.parent)] if model else []),
+        "servers": HW.find_servers(), "models": M.find_local([str(Path(model).parent.parent)] if model else [], refresh=refresh),
         "current": {"llama_server": str(srv) if srv else "", "model": model, "mmproj": cfg["runtime"].get("mmproj") or "",
                     "mtp": cfg["runtime"].get("mtp") or "", "region": (cfg.get("security") or {}).get("declared_region") or "",
-                    "target_model": HW.is_target_model(model) if model else None},
+                    "target_model": _target(model) if model else None},
         "regions": REGIONS, "model_pages": MODEL_PAGES, "job": dict(JOB),
+        "download": {"repo": M.DEFAULT_REPO, "sources": {k: v["label"] for k, v in M.SOURCES.items()},
+                     "source": M.default_source((cfg.get("security") or {}).get("declared_region")),
+                     "dest": M.default_dest(), "job": M.public_job()},
     }
+
+
+def _target(model):
+    """先讀檔頭判斷（改過檔名也認得），讀不了再看檔名。"""
+    if not Path(model).exists():
+        return None
+    ok, _ = gguf.identify(model)
+    return HW.is_target_model(model) if ok is None else ok
 
 
 # ---------------------------------------------------------------- 套用
@@ -88,7 +101,7 @@ def apply(cfg, llama_server=None, model=None, mmproj=None, mtp=None, region=None
         r["llama_server"] = str(Path(llama_server)) if llama_server else ""
     if model is not None:
         r["model"] = str(Path(model)) if model else ""
-        sib = HW.model_siblings(model) if model else {"mmproj": "", "mtp": ""}
+        sib = M.siblings(model) if model else {"mmproj": "", "mtp": ""}
         r["mmproj"] = str(mmproj) if mmproj is not None else sib["mmproj"]
         r["mtp"] = str(mtp) if mtp is not None else sib["mtp"]
         r["use_vision"] = bool(r["mmproj"])
@@ -269,6 +282,10 @@ def main(argv):
     ap.add_argument("--mirror", default="", help="GitHub 下載鏡像前綴（可選；檔案仍按 GitHub 的 SHA256 校驗）")
     ap.add_argument("--model", help="Qwen4-35B-A3B GGUF 路徑；不填就自動在常見位置找")
     ap.add_argument("--no-tune", action="store_true", help="不按硬體改上下文、線程等參數")
+    ap.add_argument("--download-model", action="store_true",
+                    help=f"本機沒有模型時，從 {M.DEFAULT_REPO} 下載推薦的版本（約 32GB，可續傳）")
+    ap.add_argument("--quant", help="下載哪個量化版本（預設按硬體推薦，通常是 Q4_K）")
+    ap.add_argument("--source", choices=list(M.SOURCES), help="下載來源（預設：中國大陸用 modelscope，其他用 huggingface）")
     a = ap.parse_args(argv)
 
     cfg = C.load()
@@ -289,16 +306,25 @@ def main(argv):
             print(f"⚠ 下載 llama.cpp 失敗：{e}\n  之後可以在介面的設定頁重試，或手動選擇已有的 llama-server.exe。")
     model = a.model
     if not model:
-        found = HW.find_models()
+        print("在本機找 Qwen4-35B-A3B（讀檔頭辨認）…")
+        found = M.find_local()
         if len(found) == 1:
             model = found[0]["path"]
             print("找到模型：", model)
         elif found:
-            print("找到多個模型，請在介面的設定頁選擇：", *[f["path"] for f in found], sep="\n  ")
+            model = found[0]["path"]
+            print("找到多個，先用第一個（可以在介面的設定頁換）：", *[f["path"] for f in found], sep="\n  ")
+        elif a.download_model:
+            try:
+                model = M.cli_download(a.region, a.quant, a.source)
+                print("下載完成：", model)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠ 下載模型失敗：{e}\n  再執行一次會從斷點繼續，也可以在介面的設定頁下載。")
         else:
-            print("沒有找到 Qwen4-35B-A3B 的 GGUF。下載後在介面的設定頁選擇。下載頁：")
-            print("  ", MODEL_PAGES["modelscope" if (a.region or "").upper() == "CN" else "huggingface"])
-    if model and not HW.is_target_model(model):
+            src = M.default_source(a.region)
+            print(f"沒有找到 Qwen4-35B-A3B 的 GGUF。推薦下載 {M.DEFAULT_REPO} 的 Q4_K（約 31GB）+ mmproj（0.6GB）：")
+            print("   加上 --download-model 讓 Horizon 下載，或在介面的設定頁下載；手動下載頁：", MODEL_PAGES[src])
+    if model and _target(model) is False:
         print("⚠ 這個檔名看起來不是 Qwen4-35B-A3B。Horizon Agents 只針對這個模型適配，其他模型可能無法正常工作。")
     apply(cfg, llama_server=server, model=model, region=a.region, tune=not a.no_tune)
     left = problems(cfg)
