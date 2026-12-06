@@ -48,7 +48,7 @@ Windows 10 / 11 only (the launcher, installer, DPAPI key storage and sensors are
 
 1. Choose the install folder (defaults to your user folder; no admin rights needed) and your region (Mainland China switches downloads to domestic mirrors).
 2. Setup looks for an existing **Python 3.10+** and **Node.js 18+** and uses them; if missing, it downloads the official builds
-   (for Horizon only — your system PATH is not changed). It then downloads the official **llama.cpp** build for your GPU and sizes the settings for your hardware.
+   (for Horizon only — your system PATH is not changed). It then downloads the official **llama.cpp** build for your GPU and the **LibreHardwareMonitor** sensor library, and sizes the settings for your hardware.
 3. On first start, Horizon shows a "Hardware & model setup" page. It finds a Qwen4-35B-A3B already on your PC, or downloads it right there (see *Model* below).
 
 Setup follows your Windows display language — Traditional Chinese, Simplified Chinese or English (switch on the welcome page, or run `HorizonAgents-Setup.exe /lang=en`) — and makes the same language Horizon's default UI language; you can change it any time in the right panel.
@@ -109,7 +109,7 @@ To build the launcher and the installer yourself: `launcher\build.cmd` and `inst
 - **Cloud advisors (optional)**: Claude, GPT or Codex can be consulted when the local model is unsure — behind a network preflight, region policy,
   privacy masking, your confirmation, a circuit breaker and an audit log. Without them, everything runs locally.
 - **Thermal guard**: GPU / CPU / RAM / SSD temperatures; pauses between inference steps when a limit is exceeded, and aborts the current step if the GPU runs far too hot.
-  NVIDIA GPU temperatures come from `nvidia-smi`; CPU, AMD / Intel GPU, RAM and SSD temperatures need the optional LibreHardwareMonitorLib (see THIRD_PARTY_NOTICES.md).
+  NVIDIA GPU temperatures come from `nvidia-smi`; CPU, AMD / Intel GPU, RAM and SSD temperatures use LibreHardwareMonitor 0.9.6, which setup (or a click on the temperature panel) downloads from its official GitHub release and checks against GitHub's SHA256. CPU and RAM readings also need the PawnIO driver, which you install yourself from its [official releases](https://github.com/namazso/PawnIO.Setup/releases); the panel links there.
 
 ## Main settings (`config.json`)
 

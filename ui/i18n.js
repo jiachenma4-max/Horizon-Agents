@@ -174,7 +174,12 @@ window.I18N = (() => {
     "保存並啟動模型": "Save and start the model", "請選擇所在地區": "Choose your region", "已保存，模型重新載入中…": "Saved, reloading the model…", "已保存": "Saved",
     "沒有偵測到顯示卡": "No graphics card detected", "還沒有 config.json": "no config.json yet", "找不到 llama-server.exe": "llama-server.exe not found",
     "還沒有選擇模型檔": "no model file chosen", "還沒有選擇所在地區": "no region chosen",
-    "純 CPU": "CPU only", "Vulkan（NVIDIA / AMD / Intel 通用）": "Vulkan (NVIDIA / AMD / Intel)", "AMD HIP（ROCm）": "AMD HIP (ROCm)", "Intel SYCL（oneAPI）": "Intel SYCL (oneAPI)",
+    "純 CPU": "CPU only",
+    "需下載感測元件": "Needs sensor files", "下載元件中…": "Downloading…",
+    "點擊下載 LibreHardwareMonitor（MPL-2.0，約 7MB，從官方 GitHub 下載並校驗 SHA256）": "Click to download LibreHardwareMonitor (MPL-2.0, ~7MB, from the official GitHub release, SHA256-checked)",
+    "CPU / 記憶體溫度需要 PawnIO 驅動（LibreHardwareMonitor 使用的簽名驅動）。點擊打開官方下載頁，安裝後重新打開 Horizon": "CPU / RAM temperatures need the PawnIO driver (the signed driver LibreHardwareMonitor uses). Click to open its official download page, install it, then reopen Horizon",
+    "這個感測器在你的電腦上讀不到": "This sensor can't be read on your PC",
+    "正在下載溫度感測元件 LibreHardwareMonitor（約 7MB，SHA256 校驗）…": "Downloading the LibreHardwareMonitor sensor files (~7MB, SHA256-checked)…", "Vulkan（NVIDIA / AMD / Intel 通用）": "Vulkan (NVIDIA / AMD / Intel)", "AMD HIP（ROCm）": "AMD HIP (ROCm)", "Intel SYCL（oneAPI）": "Intel SYCL (oneAPI)",
   });
   // 動態句式（順序有關）
   const EN_RX = [

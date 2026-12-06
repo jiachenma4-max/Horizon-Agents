@@ -220,6 +220,8 @@ class Thermal:
 
     def status(self):
         lim = self.limits()
+        from .firstrun import LHM_JOB, PAWNIO_PAGE
         return {"enabled": self.tcfg().get("enabled", True), "paused": self.paused,
                 "helper": getattr(self, "helper_alive", False),
+                "lhm": bool(find_lhm()), "lhm_job": dict(LHM_JOB), "pawnio_page": PAWNIO_PAGE,
                 "sensors": {k: {"value": self.readings[k], "limit": lim[k], "source": self.sources[k]} for k in SENSORS}}

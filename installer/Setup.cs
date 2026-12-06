@@ -438,7 +438,7 @@ class Options
     public Found Python;        // null = 下載
     public bool Node;           // 要不要 Node.js
     public Found NodeFound;     // null 且 Node = true → 下載
-    public bool Llama, Docs, Cloud, Desktop;
+    public bool Llama, Docs, Cloud, Desktop, Sensors;
 }
 
 class Installer
@@ -484,7 +484,7 @@ class Installer
 
         Step(L.T("偵測硬體、下載對應顯卡的 llama.cpp、寫入設定…", "Detecting hardware, downloading llama.cpp for your GPU, writing settings…"));
         // --lang：讓 Horizon 第一次打開時用和安裝程式一樣的語言
-        string args = "-u -m harness setup --region " + o.Area + " --lang " + L.Lang + " --llama " + (o.Llama ? "auto" : "skip");
+        string args = "-u -m harness setup --region " + o.Area + " --lang " + L.Lang + " --llama " + (o.Llama ? "auto" : "skip") + " --sensors " + (o.Sensors ? "auto" : "skip");
         if (Exec(vpy, args, o.Dir, false) != 0)
             log(L.T("⚠ 首次設定沒有全部完成，打開 Horizon 後會顯示設定頁，可以在那裏補上。", "⚠ Setup did not finish completely. Horizon will show its setup page on first start so you can finish there."));
 
@@ -714,7 +714,7 @@ class Wizard : Form
     Button back, next, cancel;
     TextBox dir, regionOther, logBox;
     ComboBox region, source, pyCombo;
-    CheckBox cPy, cNode, cLlama, cDocs, cCloud, cDesk, cLaunch;
+    CheckBox cPy, cNode, cLlama, cDocs, cCloud, cSensors, cDesk, cLaunch;
     Label pyStatus, nodeStatus, space, stepLabel;
     ProgressBar bar;
     List<Found> pythons = new List<Found>(), nodes = new List<Found>();
@@ -892,7 +892,9 @@ class Wizard : Form
         cLlama = Chk(p, L.T("llama.cpp 推理引擎（按顯卡自動選 CUDA / Vulkan / HIP / SYCL / CPU 版）", "llama.cpp engine (CUDA / Vulkan / HIP / SYCL / CPU picked from your GPU)"), 24, y + 120, 620, true);
         cDocs = Chk(p, L.T("文件解析套件：PDF / Word / Excel / PowerPoint", "Document readers: PDF / Word / Excel / PowerPoint"), 24, y + 144, 620, true);
         cCloud = Chk(p, L.T("雲端顧問套件：Anthropic / OpenAI SDK（可選）", "Cloud advisor SDKs: Anthropic / OpenAI (optional)"), 24, y + 168, 620, false);
-        cDesk = Chk(p, L.T("建立桌面捷徑", "Create a desktop shortcut"), 24, y + 192, 620, true);
+        cSensors = Chk(p, L.T("溫度感測元件：LibreHardwareMonitor（MPL-2.0，約 7MB；讀 CPU、AMD / Intel 顯卡、SSD 溫度）",
+                              "Temperature sensors: LibreHardwareMonitor (MPL-2.0, ~7MB; CPU, AMD / Intel GPU, SSD temperatures)"), 24, y + 192, 620, true);
+        cDesk = Chk(p, L.T("建立桌面捷徑", "Create a desktop shortcut"), 24, y + 216, 620, true);
         UpdateSpace();
         return p;
     }
@@ -1008,6 +1010,7 @@ class Wizard : Form
         o.Docs = cDocs.Checked;
         o.Cloud = cCloud.Checked;
         o.Desktop = cDesk.Checked;
+        o.Sensors = cSensors.Checked;
         ShowPage(2);
         installing = true;
         Thread t = new Thread(delegate()

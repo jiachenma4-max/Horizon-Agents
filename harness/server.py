@@ -553,6 +553,9 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/thermal/start-sensors":
                 r = APP.thermal.start_helper()
                 return self._send(200, {**r, "thermal": APP.thermal.status()})
+            if p == "/api/thermal/fetch-lhm":
+                # 下載 LibreHardwareMonitor（背景），進度在 /api/status → thermal.lhm_job
+                return self._send(200, firstrun.start_lhm_job(APP.cfg))
             if p == "/api/folders/pick":
                 path = fd.pick(body.get("initial"))
                 if not path:

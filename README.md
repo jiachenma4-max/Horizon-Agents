@@ -28,7 +28,7 @@
 
 1. 選安裝位置（預設在你自己的使用者資料夾，不需要管理員權限）和所在地區（中國大陸會自動改用國內鏡像下載）；
 2. 安裝程式會先找電腦上已有的 **Python 3.10+** 和 **Node.js 18+**，有就直接用，沒有就下載官方版本（只給 Horizon 用，不改系統 PATH）；
-   再按你的顯示卡下載對應的 **llama.cpp** 官方構建，按硬體推算參數；
+   再按你的顯示卡下載對應的 **llama.cpp** 官方構建和溫度感測元件 **LibreHardwareMonitor**，按硬體推算參數；
 3. 第一次打開 Horizon 時會顯示「硬體與模型設定」頁：它會自動找到電腦上已有的 Qwen4-35B-A3B；沒有的話，在頁面上直接下載（見下方「模型」），就能開始用。
 
 安裝程式按 Windows 的顯示語言用繁體中文、简体中文或 English（歡迎頁可以切換，也可以用 `HorizonAgents-Setup.exe /lang=zh-Hans` 指定），並把同一種語言設為 Horizon 介面的預設語言；之後在介面右欄「介面語言」隨時可以換。
@@ -234,9 +234,9 @@ codex exec（獨立進程，--ephemeral）
 
 CPU / 記憶體 / SSD 溫度需要管理員權限，所以每次啟動時，啟動器會以管理員身分拉起一個很小的 **HorizonSensors.exe**（會彈一次 UAC）：
 - 只有它是管理員權限；Edge、Python harness、llama-server 都維持普通權限；
-- 它用 [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)（MPL-2.0，開發時用 0.9.6；**不隨本專案分發**，請自己下載官方 Release，解壓到安裝目錄的 `runtime\LibreHardwareMonitor-<版本>`，或用 `launcher\lhm.txt` 寫上目錄）每 2 秒把溫度寫到 `data/thermal-lhm.json`；啟動器退出時它也自動結束；
+- 它用 [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)（MPL-2.0，固定用 0.9.6 的 .NET Framework 構建；**不隨本專案分發**：安裝程式或右欄「硬體溫度」的格子會從它的官方 GitHub Release 下載、按 GitHub 的 SHA256 校驗後放到 `runtime\LibreHardwareMonitor-0.9.6`；也可以用 `launcher\lhm.txt` 指定自己的目錄）每 2 秒把溫度寫到 `data/thermal-lhm.json`；啟動器退出時它也自動結束；
 - 會排除「Warning / Critical Temperature」這類門檻值，只取實際讀數；
-- **SSD、GPU 有管理員權限就能讀；CPU、記憶體還需要 PawnIO 驅動**（LibreHardwareMonitor 使用的簽名驅動）。本專案不分發它，請從其官方發佈頁下載、核對簽章後自己安裝，裝完重新打開 Horizon 即可；
+- **SSD、GPU 有管理員權限就能讀；CPU、記憶體還需要 PawnIO 驅動**（LibreHardwareMonitor 使用的簽名驅動）。本專案不分發它，也不會自動安裝驅動：點右欄寫著「需 PawnIO 驅動」的格子會打開它的[官方發佈頁](https://github.com/namazso/PawnIO.Setup/releases)，下載安裝後重新打開 Horizon 即可；
 - 在 UAC 裏選「否」也沒關係，只是這幾項溫度讀不到。
 
 另外也支援 LibreHardwareMonitor 圖形版（WMI）和 HWiNFO 的 CSV 日誌（`config.json → thermal.hwinfo_csv`）作為備用來源。

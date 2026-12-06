@@ -1205,6 +1205,30 @@ async function loadDeepSeek() {
   try { S.web = await api("/api/web"); } catch { return; }
   renderCloudPanel();
 }
+// 還沒有溫度感測元件（LibreHardwareMonitor）：點格子下載，下載完接著啟動感測器
+let lhmFetching = false;
+async function fetchLhm() {
+  if (lhmFetching) return;
+  lhmFetching = true;
+  toast("正在下載溫度感測元件 LibreHardwareMonitor（約 7MB，SHA256 校驗）…", 4000);
+  try {
+    await api("/api/thermal/fetch-lhm", { method: "POST", body: {} });
+    for (let i = 0; i < 600; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const t = (await api("/api/status")).thermal;
+      renderThermal(t);
+      if (!t.lhm_job.running) {
+        if (t.lhm_job.error) toast("下載失敗：" + t.lhm_job.error, 5000);
+        else { lhmFetching = false; return startSensors(); }
+        break;
+      }
+    }
+  } catch (e) {
+    toast("下載失敗：" + e.message, 4000);
+  } finally {
+    lhmFetching = false;
+  }
+}
 // 感測器沒在跑時（UAC 選了否、或重開太快被跳過），點溫度格子重新啟動它
 let sensorsStarting = false;
 async function startSensors() {
@@ -1232,12 +1256,17 @@ function renderThermal(t) {
     if (v == null) missing++;
     const ratio = v == null ? 0 : Math.min(1, v / s.limit);
     const cls = v == null ? "" : v >= s.limit ? "hot" : v >= s.limit - 10 ? "warn" : "";
+    // 讀不到時說明原因，並讓格子可以點：沒有感測元件 → 下載；感測器沒在跑 → 啟動；CPU / 記憶體缺驅動 → 打開 PawnIO 官方頁
+    const noLhm = v == null && !t.lhm, needPawn = v == null && t.lhm && t.helper && (k === "cpu" || k === "ram");
+    const why = t.lhm_job && t.lhm_job.running ? "下載元件中…" : noLhm ? "需下載感測元件" : !t.helper ? "需管理員權限" : needPawn ? "需 PawnIO 驅動" : "讀不到";
     const cell = h("div", "tcell " + cls, `<div class="k"><span>${names[k]}</span><span>${s.limit}°C</span></div>` +
-      (v == null ? `<div class="v na">${!t.helper ? "需管理員權限" : k === "cpu" || k === "ram" ? "需 PawnIO 驅動" : "讀不到"}</div>` : `<div class="v">${v.toFixed(0)}°C</div><div class="tbar"><i style="width:${ratio * 100}%"></i></div>`));
-    cell.title = v == null ? (!t.helper ? "點擊啟動溫度感測器（會彈 UAC，選「是」）" : "CPU / 記憶體溫度需要 PawnIO 驅動（LibreHardwareMonitor 使用的簽名驅動）") : `來源：${s.source}`;
-    if (v == null && !t.helper) {
+      (v == null ? `<div class="v na">${why}</div>` : `<div class="v">${v.toFixed(0)}°C</div><div class="tbar"><i style="width:${ratio * 100}%"></i></div>`));
+    cell.title = v == null ? (noLhm ? "點擊下載 LibreHardwareMonitor（MPL-2.0，約 7MB，從官方 GitHub 下載並校驗 SHA256）"
+      : !t.helper ? "點擊啟動溫度感測器（會彈 UAC，選「是」）"
+      : needPawn ? "CPU / 記憶體溫度需要 PawnIO 驅動（LibreHardwareMonitor 使用的簽名驅動）。點擊打開官方下載頁，安裝後重新打開 Horizon" : "這個感測器在你的電腦上讀不到") : `來源：${s.source}`;
+    if (v == null && (noLhm || !t.helper || needPawn)) {
       cell.classList.add("fixable");
-      cell.onclick = startSensors;
+      cell.onclick = noLhm ? fetchLhm : !t.helper ? startSensors : () => window.open(t.pawnio_page, "_blank", "noopener");
     }
     box.appendChild(cell);
   }

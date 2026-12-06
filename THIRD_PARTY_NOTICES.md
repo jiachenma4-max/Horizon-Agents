@@ -57,8 +57,8 @@ Installed by the installer with pip from PyPI (or the Tsinghua mirror) into Hori
 
 | 軟體 Software | 用途 | 授權 License | 取得方式 |
 |---|---|---|---|
-| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)（及其依賴 HidSharp） | `HorizonSensors.exe` 讀 CPU / AMD 與 Intel GPU / 記憶體 / SSD 溫度 | MPL-2.0（HidSharp：Apache-2.0） | 使用者自己下載官方 Release，放到 `runtime\LibreHardwareMonitor*` 或安裝目錄旁邊；不分發 |
-| PawnIO 驅動（LibreHardwareMonitor 讀 CPU / 記憶體溫度用） | 讀 CPU / 記憶體溫度 | 見其官方發佈頁 | 使用者自己安裝；**不放進倉庫或 Release** |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)（及其依賴 HidSharp） | `HorizonSensors.exe` 讀 CPU / AMD 與 Intel GPU / 記憶體 / SSD 溫度 | MPL-2.0（HidSharp：Apache-2.0） | 安裝程式或介面從官方 GitHub Release（v0.9.6，`LibreHardwareMonitor.zip`）下載到使用者電腦的 `runtime\LibreHardwareMonitor-0.9.6`，按 GitHub 的 SHA256 校驗，並附上授權與原始碼位置（`SOURCE.txt`）；不隨本專案分發 |
+| PawnIO 驅動（LibreHardwareMonitor 讀 CPU / 記憶體溫度用） | 讀 CPU / 記憶體溫度 | 見其官方發佈頁 | 使用者從[官方發佈頁](https://github.com/namazso/PawnIO.Setup/releases)自己安裝；**不放進倉庫或 Release，Horizon 不會自動安裝驅動** |
 | `nvidia-smi`（NVIDIA 驅動自帶） | 讀 NVIDIA GPU 溫度和顯存 | NVIDIA 驅動授權 | 隨驅動安裝，不分發 |
 | HWiNFO（可選） | 以 CSV 日誌作為溫度來源 | HWiNFO 授權（免費版 / 專業版） | 使用者自己安裝，不分發 |
 

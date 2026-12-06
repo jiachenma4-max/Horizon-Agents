@@ -17,6 +17,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -134,9 +135,30 @@ def apply(cfg, llama_server=None, model=None, mmproj=None, mtp=None, region=None
 JOB = {"running": False, "pct": 0, "msg": "", "error": "", "result": ""}
 
 
-def _get(url, timeout=30):
+def _get(url, timeout=30, tries=4):
+    """連線失敗（逾時、TLS 握手失敗、斷線）自動重試；HTTP 錯誤（404 等）直接拋出。"""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=timeout)
+    for i in range(tries):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError):
+            if i == tries - 1:
+                raise
+            time.sleep(2 * (i + 1))
+
+
+def _download_retry(url, dest, digest, progress, label, tries=3):
+    """下載中途斷線就從頭再來（檔案小，不做續傳）；校驗失敗不重試。"""
+    for i in range(tries):
+        try:
+            return _download(url, dest, digest, progress, label)
+        except (urllib.error.URLError, OSError, ConnectionError) as e:
+            if isinstance(e, urllib.error.HTTPError) or i == tries - 1:
+                raise
+            progress(0, f"{label}：網路中斷，第 {i + 1} 次重試…")
+            time.sleep(3 * (i + 1))
 
 
 def _download(url, dest, digest, progress, label):
@@ -208,7 +230,7 @@ def fetch_llama(backend="auto", mirror="", progress=None):
             if mirror:
                 url = mirror.rstrip("/") + "/" + url
             z = tmp / a["name"]
-            verified = _download(url, z, a.get("digest"), progress, a["name"])
+            verified = _download_retry(url, z, a.get("digest"), progress, a["name"])
             if not verified:
                 progress(0, f"注意：GitHub 沒有提供 {a['name']} 的 SHA256，無法校驗")
             progress(100, f"解壓 {a['name']}…")
@@ -225,6 +247,77 @@ def fetch_llama(backend="auto", mirror="", progress=None):
         raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- 溫度感測元件（LibreHardwareMonitor）
+# HorizonSensors.exe 是用 LibreHardwareMonitorLib 0.9.6（.NET Framework 構建）編譯的，所以固定這個版本。
+# MPL-2.0 授權；從官方 GitHub Release 下載到使用者電腦，按 GitHub 提供的 SHA256 校驗，不隨 Horizon 分發。
+LHM_TAG = "v0.9.6"
+LHM_ASSET = "LibreHardwareMonitor.zip"
+LHM_DEST = C.ROOT / "runtime" / "LibreHardwareMonitor-0.9.6"
+LHM_REPO = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor"
+PAWNIO_PAGE = "https://github.com/namazso/PawnIO.Setup/releases"  # CPU / 記憶體溫度需要的簽名驅動（使用者自己安裝）
+LHM_JOB = {"running": False, "msg": "", "error": "", "result": ""}
+
+
+def fetch_lhm(mirror="", progress=None):
+    """下載 LibreHardwareMonitor 到 runtime/LibreHardwareMonitor-0.9.6，返回目錄。已經有了就直接返回。"""
+    from .thermal import find_lhm
+    progress = progress or (lambda pct, msg: print(f"[{pct:3d}%] {msg}", flush=True))
+    have = find_lhm()
+    if have:
+        progress(100, f"已經有 LibreHardwareMonitor：{have}")
+        return str(have)
+    progress(0, "查詢 LibreHardwareMonitor " + LHM_TAG + "…")
+    with _get(f"https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/tags/{LHM_TAG}") as resp:
+        rel = json.loads(resp.read().decode("utf-8"))
+    a = next((x for x in rel.get("assets") or [] if x["name"] == LHM_ASSET), None)
+    if not a:
+        raise RuntimeError(f"{LHM_TAG} 裏找不到 {LHM_ASSET}")
+    tmp = C.ROOT / "runtime" / "_download"
+    tmp.mkdir(parents=True, exist_ok=True)
+    z = tmp / LHM_ASSET
+    url = (mirror.rstrip("/") + "/" if mirror else "") + a["browser_download_url"]
+    try:
+        if not _download_retry(url, z, a.get("digest"), progress, LHM_ASSET):
+            raise RuntimeError("GitHub 沒有提供校驗值，為安全起見不安裝")
+        _extract(z, LHM_DEST)
+        lib = next(iter(LHM_DEST.rglob("LibreHardwareMonitorLib.dll")), None)
+        if not lib:
+            raise RuntimeError("壓縮檔裏沒有 LibreHardwareMonitorLib.dll")
+        if lib.parent != LHM_DEST:
+            for f in lib.parent.iterdir():
+                shutil.move(str(f), str(LHM_DEST / f.name))
+        (LHM_DEST / "SOURCE.txt").write_text(
+            f"LibreHardwareMonitor {LHM_TAG}（{LHM_ASSET}）\n授權：Mozilla Public License 2.0\n"
+            f"原始碼：{LHM_REPO}\n下載自：{a['browser_download_url']}\nSHA256：{a.get('digest', '')}\n", encoding="utf-8")
+        progress(100, f"已安裝 LibreHardwareMonitor {LHM_TAG}（SHA256 已校驗）")
+        return str(LHM_DEST)
+    except BaseException:
+        shutil.rmtree(LHM_DEST, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def start_lhm_job(cfg, on_done=None):
+    if LHM_JOB["running"]:
+        return dict(LHM_JOB)
+    LHM_JOB.update(running=True, msg="準備下載…", error="", result="")
+
+    def run():
+        try:
+            LHM_JOB["result"] = fetch_lhm((cfg.get("setup") or {}).get("github_mirror", ""),
+                                          lambda pct, msg: LHM_JOB.update(msg=msg))
+            if on_done:
+                on_done()
+        except Exception as e:  # noqa: BLE001
+            LHM_JOB["error"] = f"{type(e).__name__}: {e}"
+        finally:
+            LHM_JOB["running"] = False
+
+    threading.Thread(target=run, daemon=True).start()
+    return dict(LHM_JOB)
 
 
 def start_fetch_job(cfg, backend="auto"):
@@ -283,6 +376,8 @@ def main(argv):
     ap.add_argument("--model", help="Qwen4-35B-A3B GGUF 路徑；不填就自動在常見位置找")
     ap.add_argument("--no-tune", action="store_true", help="不按硬體改上下文、線程等參數")
     ap.add_argument("--lang", choices=["zh-Hant", "zh-Hans", "en"], help="介面的預設語言（介面裏選過語言就以那個為準）")
+    ap.add_argument("--sensors", default="auto", choices=["auto", "skip"],
+                    help="下載溫度感測元件 LibreHardwareMonitor（MPL-2.0，約 7MB；讀 CPU / AMD、Intel 顯卡 / SSD 溫度）")
     ap.add_argument("--download-model", action="store_true",
                     help=f"本機沒有模型時，從 {M.DEFAULT_REPO} 下載推薦的版本（約 32GB，可續傳）")
     ap.add_argument("--quant", help="下載哪個量化版本（預設按硬體推薦，通常是 Q4_K）")
@@ -307,6 +402,12 @@ def main(argv):
             print(f"llama.cpp {tag}（{HW.BACKENDS[b]}）：{server}")
         except Exception as e:  # noqa: BLE001
             print(f"⚠ 下載 llama.cpp 失敗：{e}\n  之後可以在介面的設定頁重試，或手動選擇已有的 llama-server.exe。")
+    if a.sensors != "skip":
+        try:
+            fetch_lhm(a.mirror)
+            print("CPU / 記憶體溫度還需要 PawnIO 驅動（簽名驅動，需要你自己安裝）：", PAWNIO_PAGE)
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠ 下載溫度感測元件失敗：{e}\n  之後可以在介面右欄的「硬體溫度」點擊重試。")
     model = a.model
     if not model:
         print("在本機找 Qwen4-35B-A3B（讀檔頭辨認）…")
