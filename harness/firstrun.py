@@ -282,6 +282,7 @@ def main(argv):
     ap.add_argument("--mirror", default="", help="GitHub 下載鏡像前綴（可選；檔案仍按 GitHub 的 SHA256 校驗）")
     ap.add_argument("--model", help="Qwen4-35B-A3B GGUF 路徑；不填就自動在常見位置找")
     ap.add_argument("--no-tune", action="store_true", help="不按硬體改上下文、線程等參數")
+    ap.add_argument("--lang", choices=["zh-Hant", "zh-Hans", "en"], help="介面的預設語言（介面裏選過語言就以那個為準）")
     ap.add_argument("--download-model", action="store_true",
                     help=f"本機沒有模型時，從 {M.DEFAULT_REPO} 下載推薦的版本（約 32GB，可續傳）")
     ap.add_argument("--quant", help="下載哪個量化版本（預設按硬體推薦，通常是 Q4_K）")
@@ -295,6 +296,8 @@ def main(argv):
     print("推薦後端：", " → ".join(HW.BACKENDS[b] for b in rec["backends"]))
     for w in rec["warnings"]:
         print("⚠", w)
+    if a.lang:
+        cfg["ui"]["lang"] = a.lang
     if a.mirror:
         cfg.setdefault("setup", {})["github_mirror"] = a.mirror
     server = None

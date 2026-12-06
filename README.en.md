@@ -51,6 +51,8 @@ Windows 10 / 11 only (the launcher, installer, DPAPI key storage and sensors are
    (for Horizon only — your system PATH is not changed). It then downloads the official **llama.cpp** build for your GPU and sizes the settings for your hardware.
 3. On first start, Horizon shows a "Hardware & model setup" page. It finds a Qwen4-35B-A3B already on your PC, or downloads it right there (see *Model* below).
 
+Setup follows your Windows display language — Traditional Chinese, Simplified Chinese or English (switch on the welcome page, or run `HorizonAgents-Setup.exe /lang=en`) — and makes the same language Horizon's default UI language; you can change it any time in the right panel.
+
 Every download is verified: the Python installer's Authenticode signature (Python Software Foundation), Node.js against the official SHASUMS256.txt,
 and llama.cpp against the SHA256 that GitHub publishes for each release asset.
 
@@ -130,6 +132,16 @@ To build the launcher and the installer yourself: `launcher\build.cmd` and `inst
 python -m unittest discover -s tests -v     # offline tests, a few seconds, no model needed
 python tests\live_test.py                   # live test: starts the model, about 5 minutes; quit Horizon first
 ```
+
+## Acknowledgments
+
+Horizon Agents was designed and built with the help of **[Claude](https://www.anthropic.com/claude)** by Anthropic.
+The architecture, four-tier memory and context scheduling, hardware support, installer, model detection and download, tests and docs
+were all worked out together with Claude (Claude Code). Thank you, Claude.
+
+Thanks also to the open-source projects and models this builds on: [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp),
+the Qwen team's Qwen4-35B-A3B, [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor),
+and everything listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

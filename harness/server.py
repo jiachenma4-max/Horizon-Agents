@@ -423,7 +423,13 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
-        return self._send(200, f.read_bytes(), ctype)
+        data = f.read_bytes()
+        lang = (APP.cfg.get("ui") or {}).get("lang") if APP else ""
+        if rel == "index.html" and lang in ("zh-Hant", "zh-Hans", "en"):
+            # 預設語言（安裝程式寫進 config.json）：在 i18n.js 之前告訴它
+            data = data.replace(b'<script src="/static/t2s-data.js">',
+                                f'<script>window.HA_DEFAULT_LANG = "{lang}";</script>\n<script src="/static/t2s-data.js">'.encode(), 1)
+        return self._send(200, data, ctype)
 
     # ---------- POST / PATCH / DELETE ----------
     def do_POST(self):

@@ -31,6 +31,8 @@
    再按你的顯示卡下載對應的 **llama.cpp** 官方構建，按硬體推算參數；
 3. 第一次打開 Horizon 時會顯示「硬體與模型設定」頁：它會自動找到電腦上已有的 Qwen4-35B-A3B；沒有的話，在頁面上直接下載（見下方「模型」），就能開始用。
 
+安裝程式按 Windows 的顯示語言用繁體中文、简体中文或 English（歡迎頁可以切換，也可以用 `HorizonAgents-Setup.exe /lang=zh-Hans` 指定），並把同一種語言設為 Horizon 介面的預設語言；之後在介面右欄「介面語言」隨時可以換。
+
 下載的檔案都會校驗：Python 安裝檔驗證 Python Software Foundation 的數位簽章；Node.js 按官方 SHASUMS256.txt；llama.cpp 按 GitHub 提供的 SHA256。
 
 ## 模型
@@ -434,6 +436,14 @@ Horizon-Agents/
   runtime/               安裝程式下載的 Python / Node.js / llama.cpp（不進版本庫）
   data/                  資料庫 horizon.db、圖片、KV slot、日誌、備份、pyenv（本機執行用的虛擬環境）、jobs（背景任務輸出）
 ```
+
+## 致謝
+
+Horizon Agents 是在 **[Claude](https://www.anthropic.com/claude)**（Anthropic）的協助下設計和開發的：
+從架構、四級記憶和上下文調度，到硬體適配、安裝程式、模型辨認與下載、測試和文件，都是和 Claude（Claude Code）一起完成的。謝謝 Claude。
+
+也感謝這些開源專案和模型：[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp)、Qwen 團隊的 Qwen4-35B-A3B、
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)，以及 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 裏列出的其他軟體。
 
 ## 授權
 

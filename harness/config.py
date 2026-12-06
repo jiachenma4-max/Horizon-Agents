@@ -53,7 +53,8 @@ DEFAULTS = {
         "image_max_tokens": 1024,
         "extra_args": [],
     },
-    "ui": {"host": "127.0.0.1", "port": 8765, "open_browser": True},
+    # lang：介面的預設語言 zh-Hant / zh-Hans / en（安裝程式按 Windows 語言寫入）；空 = 按瀏覽器語言判斷。介面裏選過就以那個為準
+    "ui": {"host": "127.0.0.1", "port": 8765, "open_browser": True, "lang": ""},
     "budget": {
         "l1_tokens": 65536,
         "reserve_output": 16384,

@@ -29,10 +29,62 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Horizon Agents")]
 [assembly: AssemblyVersion("0.2.0.0")]
 
+// 介面語言：zh-Hant（繁體）/ zh-Hans（簡體）/ en。按 Windows 的顯示語言自動選，也可以用 /lang=zh-Hans 指定。
+// 文字都以繁體寫在程式裏；簡體先換大陸用語（資料夾 → 文件夹…），再用 Windows 自帶的 LCMapStringEx 逐字轉換。
 static class L
 {
-    public static readonly bool Zh = CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-    public static string T(string zh, string en) { return Zh ? zh : en; }
+    public static readonly string Lang = DetectLang();
+    public static bool Zh { get { return Lang != "en"; } }
+    public static bool Hans { get { return Lang == "zh-Hans"; } }
+
+    static string DetectLang()
+    {
+        foreach (string a in Environment.GetCommandLineArgs())
+            if (a.StartsWith("/lang=", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = a.Substring(6);
+                if (v == "zh-Hant" || v == "zh-Hans" || v == "en") return v;
+            }
+        string n = CultureInfo.CurrentUICulture.Name;
+        if (!n.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "en";
+        if (Regex.IsMatch(n, "Hant|-TW|-HK|-MO", RegexOptions.IgnoreCase)) return "zh-Hant";
+        return "zh-Hans"; // zh-CN、zh-SG、zh-Hans-*
+    }
+
+    public static string T(string zh, string en) { return Lang == "en" ? en : Hans ? ToHans(zh) : zh; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern int LCMapStringEx(string locale, uint flags, string src, int srcLen, StringBuilder dest, int destLen, IntPtr ver, IntPtr reserved, IntPtr sortHandle);
+    const uint LCMAP_SIMPLIFIED_CHINESE = 0x02000000;
+
+    // 大陸用語（長的在前）；和 ui/i18n.js 的 T2S_PHRASES 保持一致，另加安裝程式用到的詞
+    static readonly string[] Phrases = {
+        "解除安裝", "卸载", "應用程式與功能", "应用和功能", "應用程式", "应用", "開始選單", "开始菜单", "桌面捷徑", "桌面快捷方式", "捷徑", "快捷方式",
+        "檔案總管", "文件资源管理器", "資料夾", "文件夹", "檔案", "文件", "設定", "设置", "預設", "默认", "介面", "界面", "程式碼", "代码",
+        "程式", "程序", "網路", "网络", "記憶體", "内存", "硬碟", "硬盘", "伺服器", "服务器", "訊息", "消息", "螢幕", "屏幕", "影片", "视频",
+        "使用者", "用户", "支援", "支持", "選單", "菜单", "搜尋", "搜索", "載入", "加载", "視窗", "窗口", "金鑰", "密钥", "儲存", "保存",
+        "資訊", "信息", "專案", "项目", "快取", "缓存", "工作列", "任务栏", "系統匣", "系统托盘", "圖示", "图标", "指令", "命令", "登入", "登录",
+        "連線", "连接", "數位簽章", "数字签名", "品質", "质量", "離線", "离线", "軟體", "软件", "硬體", "硬件", "驅動程式", "驱动程序", "範本", "模板",
+        "變數", "变量", "參數", "参数", "頻寬", "带宽", "解析度", "分辨率", "稽核", "审计", "預檢", "预检", "開啟", "打开", "點擊", "点击",
+        "線程", "线程", "元件", "组件", "顯示卡", "显卡", "顯存", "显存", "虛擬環境", "虚拟环境", "授權條款", "许可证条款", "數位", "数字",
+        "內顯", "核显", "獨顯", "独显", "鏡像", "镜像", "校驗", "校验", "偵測", "检测", "建立", "创建",
+    };
+
+    public static string ToHans(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        for (int i = 0; i < Phrases.Length; i += 2) s = s.Replace(Phrases[i], Phrases[i + 1]);
+        try
+        {
+            StringBuilder sb = new StringBuilder(s.Length + 16);
+            int n = LCMapStringEx("zh-CN", LCMAP_SIMPLIFIED_CHINESE, s, s.Length, sb, sb.Capacity, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            return n > 0 ? sb.ToString(0, n) : s;
+        }
+        catch { return s; }
+    }
+
+    // 系統日誌、harness setup 的輸出等「原文是繁體」的動態文字
+    public static string Text(string s) { return Hans ? ToHans(s) : s; }
 }
 
 static class Program
@@ -60,7 +112,8 @@ static class Program
         File.WriteAllText(outFile, "", Encoding.UTF8);
         Action<string> w = delegate(string line) { File.AppendAllText(outFile, DateTime.Now.ToString("HH:mm:ss ") + line + Environment.NewLine, Encoding.UTF8); };
         string arch = Detect.Arch();
-        w("arch: " + arch);
+        w("arch: " + arch + " · lang: " + L.Lang + " · ui culture: " + CultureInfo.CurrentUICulture.Name);
+        w("zh-Hans sample: " + L.ToHans("安裝 Horizon Agents：選擇安裝位置、所在地區和元件；建立桌面捷徑；解除安裝時可以保留資料夾裏的資料。數位簽章已驗證；顯示卡、記憶體、硬體偵測；下載來源：中國大陸鏡像（npmmirror、清華大學 PyPI）。"));
         foreach (Found f in Detect.Pythons()) w("python: " + f);
         w("python detection done");
         foreach (Found f in Detect.Nodes()) w("node: " + f);
@@ -430,7 +483,8 @@ class Installer
         }
 
         Step(L.T("偵測硬體、下載對應顯卡的 llama.cpp、寫入設定…", "Detecting hardware, downloading llama.cpp for your GPU, writing settings…"));
-        string args = "-u -m harness setup --region " + o.Area + " --llama " + (o.Llama ? "auto" : "skip");
+        // --lang：讓 Horizon 第一次打開時用和安裝程式一樣的語言
+        string args = "-u -m harness setup --region " + o.Area + " --lang " + L.Lang + " --llama " + (o.Llama ? "auto" : "skip");
         if (Exec(vpy, args, o.Dir, false) != 0)
             log(L.T("⚠ 首次設定沒有全部完成，打開 Horizon 後會顯示設定頁，可以在那裏補上。", "⚠ Setup did not finish completely. Horizon will show its setup page on first start so you can finish there."));
 
@@ -647,8 +701,8 @@ class Installer
     void Line(string s)
     {
         Match m = Regex.Match(s, @"^\[\s*(\d+)%\]\s*(.*)$");
-        if (m.Success) { progress(int.Parse(m.Groups[1].Value), m.Groups[2].Value); return; }
-        log(s);
+        if (m.Success) { progress(int.Parse(m.Groups[1].Value), L.Text(m.Groups[2].Value)); return; }
+        log(L.Text(s));
     }
 }
 
@@ -669,7 +723,7 @@ class Wizard : Form
     public Wizard()
     {
         Text = L.T("安裝 Horizon Agents ", "Install Horizon Agents ") + Program.Version;
-        Font = new Font(L.Zh ? "Microsoft JhengHei UI" : "Segoe UI", 9.5f);
+        Font = new Font(L.Hans ? "Microsoft YaHei UI" : L.Zh ? "Microsoft JhengHei UI" : "Segoe UI", 9.5f);
         ClientSize = new Size(680, 520);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -723,8 +777,23 @@ class Wizard : Form
     Panel Welcome()
     {
         Panel p = new Panel();
-        Label h = Lbl(p, "Horizon Agents", 28, 24, 600, 34, false);
+        Label h = Lbl(p, "Horizon Agents", 28, 24, 400, 34, false);
         h.Font = new Font(Font.FontFamily, 16f, FontStyle.Bold);
+        // 語言切換：換了就用新語言重新打開安裝程式（所有頁面都是開啟時按語言建好的）
+        ComboBox lang = new ComboBox();
+        lang.DropDownStyle = ComboBoxStyle.DropDownList;
+        lang.Items.AddRange(new object[] { "繁體中文", "简体中文", "English" });
+        string[] codes = { "zh-Hant", "zh-Hans", "en" };
+        lang.SelectedIndex = Array.IndexOf(codes, L.Lang);
+        lang.SetBounds(520, 28, 132, 24);
+        lang.SelectedIndexChanged += delegate
+        {
+            string c = codes[lang.SelectedIndex];
+            if (c == L.Lang) return;
+            try { Process.Start(Application.ExecutablePath, "/lang=" + c); } catch { return; }
+            Environment.Exit(0);
+        };
+        p.Controls.Add(lang);
         Lbl(p, L.T(
             "為 Qwen4-35B-A3B 專門適配的本地 AI 智能體：四級記憶、虛擬上下文調度、本機執行、溫度守護，介面仿 Claude Code。\r\n\r\n" +
             "安裝程式會：\r\n" +

@@ -6,7 +6,18 @@
    模型回答、你的消息、程式碼、檔名等「內容」區域不翻譯。 */
 window.I18N = (() => {
   const LANGS = { "zh-Hant": "繁體中文", "zh-Hans": "简体中文", en: "English" };
-  let lang = localStorage.getItem("ha.lang") || "zh-Hant";
+  // 預設語言：介面裏選過的 → 安裝程式寫入的（config.json → ui.lang）→ 瀏覽器 / 系統語言
+  const systemLang = () => {
+    for (const l of navigator.languages || [navigator.language || ""]) {
+      const x = String(l).toLowerCase();
+      if (x.startsWith("zh")) return /hant|-tw|-hk|-mo/.test(x) ? "zh-Hant" : "zh-Hans";
+      if (x) return "en";
+    }
+    return "zh-Hant";
+  };
+  let saved = null;
+  try { saved = localStorage.getItem("ha.lang"); } catch { /* 無痕模式等 */ }
+  let lang = saved || window.HA_DEFAULT_LANG || systemLang();
   if (!LANGS[lang]) lang = "zh-Hant";
 
   /* ---------------- 繁 → 简 ---------------- */
@@ -21,6 +32,8 @@ window.I18N = (() => {
     ["硬體", "硬件"], ["驅動程式", "驱动程序"], ["範本", "模板"], ["變數", "变量"], ["函式", "函数"], ["參數", "参数"],
     ["頻寬", "带宽"], ["解析度", "分辨率"], ["稽核", "审计"], ["滑鼠", "鼠标"], ["物件", "对象"], ["列印", "打印"],
     ["預檢", "预检"], ["遮罩", "脱敏"], ["開啟", "打开"], ["點擊", "点击"], ["線程", "线程"],
+    ["顯示卡", "显卡"], ["顯存", "显存"], ["內顯", "核显"], ["獨顯", "独显"], ["偵測", "检测"], ["建立", "创建"],
+    ["解除安裝", "卸载"], ["捷徑", "快捷方式"], ["元件", "组件"], ["虛擬環境", "虚拟环境"],
   ];
   const T2S_CHARS =
     "並并個个來来側侧備备僅仅內内刪删則则動动務务區区協协參参單单啟启員员問问國国圍围圖图執执報报塊块壓压夾夹" +
