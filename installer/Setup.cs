@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Horizon Agents Setup")]
 [assembly: AssemblyProduct("Horizon Agents")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 
 // 介面語言：zh-Hant（繁體）/ zh-Hans（簡體）/ en。按 Windows 的顯示語言自動選，也可以用 /lang=zh-Hans 指定。
 // 文字都以繁體寫在程式裏；簡體先換大陸用語（資料夾 → 文件夹…），再用 Windows 自帶的 LCMapStringEx 逐字轉換。
@@ -89,7 +89,7 @@ static class L
 
 static class Program
 {
-    public const string Version = "0.2.0";
+    public const string Version = "0.2.1";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonAgents";
 
     [STAThread]
