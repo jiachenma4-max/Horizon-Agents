@@ -84,6 +84,13 @@ DEFAULTS = {
     # 上網：search_backend = auto（按 search_order 用第一個有金鑰 / 可用的：DeepSeek → 百度 → Brave → Codex）/ deepseek / baidu / brave / codex / off
     "web": {"enabled": True, "search_backend": "auto"},
     "cloud": {"confirm_each_call": True, "effort": "high", "max_output_tokens": 16000, "max_chars": 24000, "prefer": ["anthropic", "openai", "codex"], "limits": {"per_minute": 6, "per_day": 100}, "providers": {"anthropic": {"enabled": False, "model": "claude-opus-5-5"}, "openai": {"enabled": False, "model": ""}, "codex": {"enabled": True, "model": "", "timeout": 300}}}, "security": {"declared_region": "", "check_egress_region": True, "egress_must_match": True, "preflight_minutes": 10, "private_paths": [], "unsupported_regions": {}}, "thermal": {"enabled": True, "limits": {"cpu": 90, "gpu": 85, "ram": 75, "ssd": 70}, "hwinfo_csv": ""},
+    # 桌面操作（computer use）：enabled 打開後 Qwen 多一個 computer 工具，能對使用者選定的視窗截圖、點擊、打字。
+    # coords = norm1000（0–1000 相對座標，Qwen 系列視覺模型的定位方式，實測誤差 0–3 像素）/ pixel（截圖像素座標，實測偏差大）；keep_screens = 上下文裏保留最近幾張截圖
+    # ocr_summary = 舊截圖移出上下文時換成畫面文字的摘要（Windows 內建 OCR，表格排成 Markdown）；ocr_lang 留空 = 依次試繁中、簡中、英文
+    "computer": {"enabled": False, "coords": "norm1000", "keep_screens": 3, "max_side": 1600, "allow_win_key": False, "think_cap_tokens": 3000,
+                 "ocr_summary": True, "ocr_lang": None, "deny_exe": [], "deny_titles": []},
+    # 自己的瀏覽器（browser 工具）：獨立的 Edge 視窗和設定檔（data/own-browser），不動使用者的滑鼠鍵盤；headless = 不顯示視窗
+    "browser": {"enabled": False, "headless": False, "width": 1280, "height": 900},
     "embedding": {"enabled": False, "python": "", "model_dir": "", "device": "cpu", "dimensions": 256},
     # 首次設定：github_mirror = 下載 llama.cpp 用的鏡像前綴（可選，檔案仍按 GitHub 的 SHA256 校驗）
     "setup": {"github_mirror": ""},

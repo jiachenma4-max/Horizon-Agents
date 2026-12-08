@@ -185,6 +185,27 @@ class Setup(unittest.TestCase):
         self.assertEqual(a[a.index("-t") + 1], "6")
         self.assertEqual(a.count("--cache-ram"), 1)
 
+    def test_profiles(self):
+        cfg = C.load()
+        cfg["runtime"].update(ctx_size=262144, batch_size=2048, ubatch_size=2048)
+        cfg["budget"]["l1_tokens"] = 262144
+        opts = R.profiles(cfg, max_ctx=262144)
+        self.assertEqual([(o["ctx_size"], o["ubatch_size"]) for o in opts],
+                         [(262144, 2048), (262144, 1024), (196608, 2048), (131072, 2048), (65536, 2048)])
+        # 用滿上下文的 L1 預算跟著縮放；手動調小的不會被放大
+        R.apply_profile(cfg, 131072, 2048)
+        self.assertEqual((cfg["runtime"]["ctx_size"], cfg["budget"]["l1_tokens"]), (131072, 131072))
+        R.apply_profile(cfg, 262144, 2048)
+        self.assertEqual(cfg["budget"]["l1_tokens"], 262144)
+        cfg["budget"]["l1_tokens"] = 65536
+        R.apply_profile(cfg, 131072, 2048)
+        self.assertEqual(cfg["budget"]["l1_tokens"], 65536)
+        # 推薦 128K 的機器不列更長的檔位，但目前設定的值總會列出來
+        cfg["runtime"].update(ctx_size=131072, batch_size=1024, ubatch_size=1024)
+        self.assertEqual([o["ctx_size"] for o in R.profiles(cfg, max_ctx=131072)], [131072, 131072, 65536])
+        cfg["runtime"]["ctx_size"] = 100000
+        self.assertIn({"ctx_size": 100000, "ubatch_size": 1024}, R.profiles(cfg, max_ctx=65536))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -115,13 +115,14 @@ To build the launcher and the installer yourself: `launcher\build.cmd` and `inst
 
 | Key | Default | Meaning |
 |---|---|---|
-| `runtime.ctx_size` | from VRAM | server context window (256K / 128K / 64K, see above) |
+| `runtime.ctx_size` | from VRAM | server context window (256K / 128K / 64K, see above). The **Context** menu under the input box switches it at any time (restarts the model, about 20 s): a shorter context leaves more expert weights in VRAM, so generation is faster — on an RTX 5080 Laptop 16GB about 54 t/s at 256K, 61 at 192K, 65 at 128K |
+| `runtime.ubatch_size` | 2048 | larger is faster prefill but a bigger compute buffer; the menu's "small batch" option halves it (slightly faster generation, slower prefill) |
 | `runtime.threads` | 0 (auto) | CPU threads; auto = P + E/4 on hybrids, physical cores otherwise (max 16) |
 | `runtime.device` | empty (auto) | which device llama-server uses when there are several (`CUDA0`, `Vulkan1`, … from `llama-server --list-devices`) |
 | `runtime.cache_ram` | 0 (auto) | prompt-cache limit in MiB; auto fits one full-context conversation (about 5.4GB at 256K), smaller when RAM is tight |
 | `runtime.vision_mode` | on_demand | load the vision mmproj only when an image arrives, unload after `vision_idle_minutes` |
 | `runtime.use_mtp` | false | MTP speculative decoding |
-| `runtime.extra_args` | [] | extra llama-server arguments, e.g. `--n-cpu-moe 20` |
+| `runtime.extra_args` | [] | extra llama-server arguments, e.g. `--n-cpu-moe 20`. llama-server suggests `--load-mode none`; measured, it is only 1–3 t/s faster but raises the process's private memory from about 16.6GB to 29GB, so Horizon leaves it off |
 | `budget.l1_tokens` | ctx / 2, max 64K | tokens actually sent to the model per step |
 | `generation.reasoning_effort` | high | xhigh / high / low / off (native to the Qwen4 template) |
 | `security.declared_region` | set at install | your region, used by the cloud-advisor region policy |

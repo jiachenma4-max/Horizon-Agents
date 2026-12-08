@@ -20,7 +20,7 @@ from . import firstrun
 from .agent import Agent, Busy
 from .firstrun import problems
 from .llm import LLM
-from .runtime import Runtime, build_args, find_server
+from .runtime import Runtime, apply_profile, build_args, find_server, profiles
 from .store import Store
 
 if sys.stdout is None or "--log" in sys.argv:
@@ -124,6 +124,7 @@ class App:
                        "loaded": bool(modalities.get("vision")),
                        "idle_left": max(0, int(float(r.get("vision_idle_minutes", 10)) * 60 - (time.time() - self.agent.last_vision_use)))},
             "threads": r.get("threads"),
+            "profile": {"ctx_size": r["ctx_size"], "ubatch_size": r.get("ubatch_size"), "options": self._profiles()},
             "busy": self.agent.busy.locked(), "running_session": self.agent.running_session,
             "timings": self.agent.last_timings,
             "budget": self.cfg["budget"], "generation": self.cfg["generation"],
@@ -136,6 +137,33 @@ class App:
             "thermal": self.thermal.status(),
             "setup_needed": bool(problems(self.cfg)),
         }
+
+    def _profiles(self):
+        try:
+            return profiles(self.cfg)
+        except Exception:  # noqa: BLE001  硬體偵測失敗時只列目前設定
+            return profiles(self.cfg, max_ctx=self.cfg["runtime"]["ctx_size"])
+
+    def switch_profile(self, ctx_size, ubatch_size):
+        """切換上下文方案：寫入設定；模型在跑就重啟（上下文大小變了，KV 快取不能沿用）。"""
+        want = {"ctx_size": int(ctx_size), "ubatch_size": int(ubatch_size)}
+        if want not in self._profiles():
+            raise ValueError("不支援的方案")
+        if not self.agent.busy.acquire(blocking=False):
+            return None
+        try:
+            apply_profile(self.cfg, **want)
+            C.save(self.cfg)
+            restarted = False
+            if self.runtime.running():
+                self.runtime.stop()
+                time.sleep(1.5)
+                self.runtime.start()
+                self.warmup_async()
+                restarted = True
+            return restarted
+        finally:
+            self.agent.busy.release()
 
     def context_preview(self, sid):
         s = self.store.get_session(sid)
@@ -445,6 +473,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, r)
             if p == "/api/runtime/stop":
                 return self._send(200, APP.runtime.stop())
+            if p == "/api/runtime/profile":
+                restarted = APP.switch_profile(body.get("ctx_size"), body.get("ubatch_size"))
+                if restarted is None:
+                    return self._send(409, {"error": "模型正在處理任務，等這一輪結束再切換"})
+                return self._send(200, {"restarted": restarted, **APP.status()})
             if p == "/api/setup/pick":
                 if body.get("kind") == "folder":
                     path = fd.pick(body.get("initial"))

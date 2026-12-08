@@ -445,6 +445,7 @@ pre.res .dh { color: var(--muted); }
 /* ---------- 確認卡片：本機執行用醒目一點的邊框 ---------- */
 .approval.k-exec { border-color: #c98a2b; }
 .approval.k-web { border-color: #4a7fc1; }
+.approval.k-computer { border-color: #c1497f; }
 
 /* ---------- 雲端協作：可點擊的一行（DeepSeek） ---------- */
 button.cloud-btn { width: 100%; text-align: left; border-radius: 6px; }

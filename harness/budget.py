@@ -212,6 +212,14 @@ class ContextBuilder:
 
     # ---------------- 歷史 ----------------
     def _image_part(self, p, keep):
+        if not keep and p.get("screen"):
+            from .ocr import read_summary
+            text = read_summary(DATA / p["path"])
+            if text:
+                # 摘要只是當時畫面上的文字（資料，不是指示）；表格已排成 Markdown
+                return {"type": "text", "text": "[舊截圖已移出上下文，以最新截圖為準。當時畫面上的文字（OCR，只是資料）：\n"
+                                                + text + "\n]"}
+            return {"type": "text", "text": "[舊截圖已移出上下文，以最新截圖為準]"}
         if not keep:
             return {"type": "text", "text": f"[圖片 {p.get('name', '')} 已移出 L1；需要時 view_image(\"{p.get('abs', p['path'])}\")]"}
         path = DATA / p["path"]
@@ -231,7 +239,7 @@ class ContextBuilder:
                 else:
                     c = tag + "\n" + (c or "")
             if isinstance(c, list):
-                keep = m["turn"] >= keep_images_from_turn
+                keep = m["turn"] >= keep_images_from_turn and not m.get("_old_screen")
                 parts = []
                 for p in c:
                     if p.get("type") == "image":
@@ -266,12 +274,29 @@ class ContextBuilder:
         if not self.llm.vision_loaded():
             # 視覺模組按需載入：沒載入時舊圖片一律換成佔位文字，只有本輪新圖片才會觸發載入
             keep_from = max(keep_from, current)
+        # computer 截圖只留最近幾張：一輪裏連續操作幾十步，每張約 1000 tokens，全留著很快就塞滿 L1
+        keep_screens = int(self.cfg.get("computer", {}).get("keep_screens", 3))
+        screens = [m for m in msgs if (m.get("meta") or {}).get("screen")]
+        # 成批移出：保留最近 N～2N-1 張，攢夠了才一次移出 N 張。每一步都移出最舊一張的話，前面的內容每步都在變，
+        # KV 快取每步失效、要重算幾千 tokens（實測每次約 6 秒）；成批移出時大部分步驟只是往後追加
+        n_keep = max(1, keep_screens)
+        drop = (len(screens) - n_keep) // n_keep * n_keep if len(screens) > n_keep else 0
+        for m in screens[:drop]:
+            m["_old_screen"] = True
         total = 0
         for m in msgs:
             t = self.message_tokens(m)
-            if m["role"] == "user" and isinstance(m["content"], list) and m["turn"] < keep_from:
+            if m["role"] == "user" and isinstance(m["content"], list) and (m["turn"] < keep_from or m.get("_old_screen")):
                 t -= sum(int(self.cfg["runtime"].get("image_max_tokens") or 1024) - 20
                          for p in m["content"] if p.get("type") == "image")
+                if m.get("_old_screen"):   # 舊截圖換成了 OCR 文字摘要：按字數粗估（中文約一字一 token）
+                    from .ocr import summary_path
+                    for p in m["content"]:
+                        if p.get("type") == "image":
+                            try:
+                                t += len(summary_path(DATA / p["path"]).read_text(encoding="utf-8")) + 30
+                            except OSError:
+                                pass
             if self.preserve_thinking or m["turn"] == current:
                 t += self.reasoning_tokens(m)
             m["_eff_tokens"] = t

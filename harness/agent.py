@@ -1,5 +1,6 @@
 """智能體主迴圈：組裝 L1 → 預算檢查（必要時壓縮 / 淘汰）→ 流式推理 → 執行工具 → 迴圈。"""
 import json
+import sys
 import threading
 import time
 import traceback
@@ -128,6 +129,13 @@ class Agent:
                 specs.append(ASK_CLOUD_SPEC)
             if "codex" in ready:
                 specs.append(CODEX_CREATE_SPEC)
+        if self.cfg.get("browser", {}).get("enabled"):
+            from .tools import BROWSER_SPEC
+            specs.append(BROWSER_SPEC)
+        comp = self.cfg.get("computer", {})
+        if comp.get("enabled") and sys.platform == "win32":
+            from .tools import computer_spec
+            specs.append(computer_spec(comp.get("coords", "norm1000")))
         return specs + self.plugins.specs()
 
     # ---------------- 雲端調用的使用者確認 ----------------
@@ -303,6 +311,10 @@ class Agent:
             traceback.print_exc()
             emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
+            try:
+                self.tools.computer_release()  # 借用的滑鼠鍵盤：這一輪不管怎麼結束都要還給使用者
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
             with self.inject_lock:
                 left, self.pending, self.accepting = self.pending, [], False
                 self.running_session = None
@@ -334,6 +346,7 @@ class Agent:
             self.workspace.sync(session)
         self.tools.emit = emit
         self.tools.approver = self._make_approver(sid, emit)
+        self.tools.computer_reset()  # 使用者發了新消息：解除桌面操作的緊急停止
         stop_ev, intr_ev = self.stop_event, self.interrupt
 
         class _ToolStop:  # 長任務（doc_digest）：使用者停止或「立即傳送」補充時中斷
@@ -352,6 +365,10 @@ class Agent:
         max_steps = int(gen.get("max_steps", 150))
         think_cap = self.ctx.effort_profile()["think_cap_tokens"]  # 按思考強度：極高 3 萬，其他 1 萬
         think_retry = 0  # 同一步因為思考失控重做的次數
+        # 操作電腦時（上一步用了 computer / browser）思考上限更緊：每一步只是看截圖、決定下一個動作，
+        # 實測不設限時一步常想 2000–6000 tokens（30–90 秒），大半時間花在反覆重新分析
+        desk_cap = desk_cap0 = int(self.cfg.get("computer", {}).get("think_cap_tokens", 3000) or 0)
+        desk_mode = False
         step = -1
         while step + 1 < max_steps:
             step += 1
@@ -371,11 +388,12 @@ class Agent:
                 self.last_vision_use = time.time()
             emit({"type": "context", "stats": stats})
             effort = gen.get("reasoning_effort")
+            cap = min(think_cap or desk_cap, desk_cap) if (desk_mode and desk_cap) else think_cap
             if think_retry:
                 # 上一次這一步思考失控被中止：在對話末尾附一句提示再做（附在末尾不影響前面的 KV 快取）；
                 # 連續兩次失控才降低思考強度（改強度會讓整段重新預填，所以放在最後手段）
                 api = api + [{"role": "system", "content":
-                              f"[Harness] 你上一次在這一步思考超過 {think_cap or stats['max_tokens']} tokens 仍沒有產出，已被中止。"
+                              f"[Harness] 你上一次在這一步思考超過 {cap or stats['max_tokens']} tokens 仍沒有產出，已被中止。"
                               "這次不要長篇推演：根據已有資訊直接行動（調用工具或回答），思考控制在幾段之內。"}]
                 if think_retry >= 2 and effort in ("xhigh", "high"):
                     effort = "low"
@@ -393,7 +411,7 @@ class Agent:
             }
             emit({"type": "step_start", "step": step + 1})
             # 調試記錄裏附上這一步的思考強度和思考上限（思考上限由 Harness 執行，不在發給模型的請求裏）
-            rec = self._record(sid, turn, step + 1, body, {**stats, "effort": effort, "think_cap": think_cap})
+            rec = self._record(sid, turn, step + 1, body, {**stats, "effort": effort, "think_cap": cap})
             t0 = time.time()
             info = None
             first_tok = None
@@ -416,7 +434,7 @@ class Agent:
                 if ev == "reasoning":
                     think_start = think_start or time.time()
                     n_think += 1  # llama-server 流式每個片段約一個 token
-                    if think_cap and n_think > think_cap and not answered:
+                    if cap and n_think > cap and not answered:
                         runaway[0] = True
                     emit({"type": "reasoning", "delta": data})
                 else:
@@ -479,6 +497,11 @@ class Agent:
                         return
                 continue  # 模型本來要結束，但使用者剛補充了內容：插入補充，接著做
             new_images = []
+            names = [c["function"]["name"] for c in info["tool_calls"]]
+            desk_plugins = [self.plugins.get(n) for n in names if self.plugins.has(n) and self.plugins.get(n).get("desk")]
+            desk_mode = any(n in ("computer", "browser") for n in names) or bool(desk_plugins)
+            # 外掛可以要求更緊的上限（例如「從清單裏選一步」的工具），取最緊的那個
+            desk_cap = min([desk_cap0] + [p["think_cap"] for p in desk_plugins if p.get("think_cap")]) if desk_cap0 else 0
             for call in info["tool_calls"]:
                 name = call["function"]["name"]
                 raw = call["function"]["arguments"] or "{}"
@@ -503,9 +526,16 @@ class Agent:
                 except Exception as e:  # noqa: BLE001
                     traceback.print_exc()
                     ok, result = False, f"錯誤：{type(e).__name__}: {e}"
-                self.store.add_message(sid, turn, "tool", result, tool_call_id=call["id"], name=name,
-                                       meta={"ok": ok, "ms": int((time.time() - t1) * 1000), **({"l2_id": extra["l2_id"]} if extra.get("l2_id") else {}),
-                                             **({"artifacts": extra["artifacts"]} if extra.get("artifacts") else {})})
+                mid = self.store.add_message(sid, turn, "tool", result, tool_call_id=call["id"], name=name,
+                                             meta={"ok": ok, "ms": int((time.time() - t1) * 1000), **({"l2_id": extra["l2_id"]} if extra.get("l2_id") else {}),
+                                                   **({"artifacts": extra["artifacts"]} if extra.get("artifacts") else {})})
+                if extra.get("collapse"):
+                    # 工具說一段完整的工作做完了（例如下完一局棋）：這個工具之前的輸出各收成一行、全文進 L2，
+                    # 這一次的結果保留。做的過程中不清理，模型看得到完整的前後關聯
+                    r = self.comp.collapse_tool_results(session, name, keep_ids={mid}, title=extra["collapse"].get("title"))
+                    if r["collapsed"]:
+                        emit({"type": "notice", "text": f"Harness：{extra['collapse'].get('label') or name + ' 告一段落'}，"
+                                                        f"收起之前 {r['collapsed']} 段輸出（約 {r['freed']} tokens）到 L2"})
                 ev = {"type": "tool_end", "id": call["id"], "name": name, "ok": ok, "result": result[:6000],
                       "ms": int((time.time() - t1) * 1000)}
                 if "plan" in extra:
@@ -517,8 +547,9 @@ class Agent:
                 emit(ev)
                 new_images += extra.get("images", [])
             if new_images:
-                self.store.add_message(sid, turn, "user", [{"type": "text", "text": "[view_image 載入的圖片]"}] + new_images,
-                                       meta={"auto": True})
+                screen = all(p.get("screen") for p in new_images)
+                self.store.add_message(sid, turn, "user", [{"type": "text", "text": "[computer 截圖]" if screen else "[view_image 載入的圖片]"}]
+                                       + new_images, meta={"auto": True, **({"screen": True} if screen else {})})
             if self.stop_event.is_set():
                 emit({"type": "notice", "text": "已停止"})
                 return

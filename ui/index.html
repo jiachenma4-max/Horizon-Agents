@@ -109,11 +109,15 @@
             <option value="off">關</option>
           </select>
         </label>
+        <label class="meta-select" title="上下文越短，越多專家權重能留在顯存，生成越快；切換會重啟模型">上下文
+          <select id="selProfile"></select>
+        </label>
         <label class="meta-select">L1 預算
           <select id="selBudget">
             <option value="32768">32K</option>
             <option value="65536">64K</option>
             <option value="131072">128K</option>
+            <option value="196608">192K</option>
             <option value="262144">256K</option>
           </select>
         </label>

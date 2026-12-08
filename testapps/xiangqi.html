@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>象棋測試台</title>
+<!-- 給 Horizon 的 browser 工具練手用的網頁版中國象棋；規則和引擎移植自 Manim 創作工作站（launcher/ui/chess.js）。
+     ?mode=duo 雙人對下（預設）；?mode=engine 黑方由電腦走。window.__xq() 返回目前局面（自動化測試用）。 -->
+<style>
+  :root { --bg: #2b2420; --panel: #3a302a; --ink: #f5e6c8; --gold: #ffe9b0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Microsoft JhengHei UI", "PingFang TC", sans-serif; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 16px; }
+  #status { font-size: 22px; font-weight: bold; color: var(--gold); margin: 0 0 10px; min-height: 30px; }
+  .main { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  canvas { background: #f3dfb8; border-radius: 4px; max-width: 100%; height: auto; cursor: pointer; }
+  .side { flex: 1; min-width: 160px; }
+  .side h2 { font-size: 16px; margin: 0 0 6px; color: var(--gold); }
+  #log { background: var(--panel); border-radius: 4px; padding: 8px 10px; height: 460px; overflow-y: auto; font-size: 16px; line-height: 1.6; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; font-size: 16px; }
+  .bar .sp { flex: 1; }
+  button { font: inherit; padding: 6px 18px; border-radius: 4px; border: 0; background: #f0ebe3; cursor: pointer; }
+  label { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="status"></div>
+  <div class="main">
+    <canvas id="cv" width="576" height="634"></canvas>
+    <div class="side"><h2>棋譜</h2><div id="log"></div></div>
+  </div>
+  <div class="bar">
+    <label><input type="radio" name="mode" value="duo"> 雙人對下</label>
+    <label><input type="radio" name="mode" value="engine"> 對電腦（黑方電腦走）</label>
+    <span class="sp"></span>
+    <button id="nw">新局</button><button id="un">悔棋</button>
+  </div>
+</div>
+<script>
+'use strict';
+// ======================= 規則（移植自 chess.js）=======================
+const X = (() => {
+  const red = p => p && p === p.toUpperCase();
+  const side = p => p ? (red(p) ? 'r' : 'b') : null;
+  const on = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 9;
+  const palace = (r, c, sd) => c >= 3 && c <= 5 && (sd === 'r' ? r >= 7 : r <= 2);
+  const VAL = { K: 10000, R: 900, C: 450, N: 400, B: 200, A: 200, P: 100 };
+  function init() {
+    const rows = ['rnbakabnr', '.........', '.c.....c.', 'p.p.p.p.p', '.........', '.........', 'P.P.P.P.P', '.C.....C.', '.........', 'RNBAKABNR'];
+    return { b: rows.map(r => [...r].map(x => x === '.' ? '' : x)), turn: 'r' };
+  }
+  function pseudo(s, sd = s.turn) {
+    const out = [], b = s.b;
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) {
+      const p = b[r][c]; if (!p || side(p) !== sd) continue;
+      const t = p.toUpperCase(), add = (rr, cc) => { if (on(rr, cc) && side(b[rr][cc]) !== sd) out.push({ fr: r, fc: c, tr: rr, tc: cc, cap: b[rr][cc] }); };
+      if (t === 'K') [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => palace(r + dr, c + dc, sd) && add(r + dr, c + dc));
+      else if (t === 'A') [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dr, dc]) => palace(r + dr, c + dc, sd) && add(r + dr, c + dc));
+      else if (t === 'B') [[2, 2], [2, -2], [-2, 2], [-2, -2]].forEach(([dr, dc]) => {
+        const rr = r + dr, cc = c + dc; if (!on(rr, cc) || b[r + dr / 2][c + dc / 2]) return;
+        if (sd === 'r' ? rr >= 5 : rr <= 4) add(rr, cc);
+      });
+      else if (t === 'N') [[-2, -1, -1, 0], [-2, 1, -1, 0], [2, -1, 1, 0], [2, 1, 1, 0], [-1, -2, 0, -1], [1, -2, 0, -1], [-1, 2, 0, 1], [1, 2, 0, 1]].forEach(([dr, dc, lr, lc]) => {
+        if (on(r + lr, c + lc) && !b[r + lr][c + lc]) add(r + dr, c + dc);
+      });
+      else if (t === 'R' || t === 'C') [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => {
+        let rr = r + dr, cc = c + dc, screen = false;
+        while (on(rr, cc)) {
+          const q = b[rr][cc];
+          if (t === 'R') { if (q) { if (side(q) !== sd) add(rr, cc); break; } add(rr, cc); }
+          else if (!screen) { if (q) screen = true; else add(rr, cc); }
+          else if (q) { if (side(q) !== sd) add(rr, cc); break; }
+          rr += dr; cc += dc;
+        }
+      });
+      else if (t === 'P') { const d = sd === 'r' ? -1 : 1, crossed = sd === 'r' ? r <= 4 : r >= 5; add(r + d, c); if (crossed) { add(r, c - 1); add(r, c + 1); } }
+    }
+    return out;
+  }
+  const make = (s, m) => { const b = s.b.map(r => r.slice()); b[m.tr][m.tc] = b[m.fr][m.fc]; b[m.fr][m.fc] = ''; return { b, turn: s.turn === 'r' ? 'b' : 'r' }; };
+  function find(s, k) { for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) if (s.b[r][c] === k) return [r, c]; return null; }
+  function facing(s) { const R = find(s, 'K'), B = find(s, 'k'); if (!R || !B || R[1] !== B[1]) return false; for (let r = B[0] + 1; r < R[0]; r++) if (s.b[r][R[1]]) return false; return true; }
+  function inCheck(s, sd) { const k = find(s, sd === 'r' ? 'K' : 'k'); if (!k) return true; return pseudo(s, sd === 'r' ? 'b' : 'r').some(m => m.tr === k[0] && m.tc === k[1]); }
+  const legal = s => pseudo(s).filter(m => { const n = make(s, m); return !facing(n) && !inCheck(n, s.turn); });
+  const code = m => 'abcdefghi'[m.fc] + (9 - m.fr) + 'abcdefghi'[m.tc] + (9 - m.tr);
+  function evaluate(s) {
+    let v = 0;
+    s.b.forEach((row, r) => row.forEach((p, c) => {
+      if (!p) return; const t = p.toUpperCase(); let x = VAL[t];
+      if (t === 'P' && (red(p) ? r <= 4 : r >= 5)) x += 100 - Math.abs(4 - c) * 10;
+      if (t === 'N' || t === 'C') x += (4 - Math.abs(4 - c)) * 5;
+      v += red(p) ? x : -x;
+    }));
+    return s.turn === 'r' ? v : -v;
+  }
+  function search(s, depth, alpha, beta) {
+    if (depth === 0) return evaluate(s);
+    const ms = legal(s).sort((a, b) => (VAL[(b.cap || ' ').toUpperCase()] || 0) - (VAL[(a.cap || ' ').toUpperCase()] || 0));
+    if (!ms.length) return -50000 - depth;
+    for (const m of ms) { const v = -search(make(s, m), depth - 1, -beta, -alpha); if (v > alpha) alpha = v; if (alpha >= beta) break; }
+    return alpha;
+  }
+  function best(s, depth = 2) {
+    let bm = null, bv = -Infinity;
+    for (const m of legal(s).sort(() => Math.random() - 0.5)) { const v = -search(make(s, m), depth - 1, -Infinity, -bv); if (v > bv) { bv = v; bm = m; } }
+    return bm;
+  }
+  const NAME = { K: '帥', A: '仕', B: '相', N: '傌', R: '俥', C: '炮', P: '兵', k: '將', a: '士', b: '象', n: '馬', r: '車', c: '砲', p: '卒' };
+  const CN = '一二三四五六七八九', AR = '123456789';
+  function zh(s, m) {
+    const p = s.b[m.fr][m.fc], isR = red(p), t = p.toUpperCase();
+    const colNo = c => isR ? CN[8 - c] : AR[c];
+    const same = []; for (let r = 0; r < 10; r++) if (s.b[r][m.fc] === p) same.push(r);
+    let head = NAME[p] + colNo(m.fc);
+    if (same.length > 1) {
+      const order = same.sort((a, b) => isR ? a - b : b - a), i = order.indexOf(m.fr);
+      head = (order.length === 2 ? ['前', '後'] : order.length === 3 ? ['前', '中', '後'] : ['一', '二', '三', '四', '五'])[i] + NAME[p];
+    }
+    const fwd = isR ? m.fr - m.tr : m.tr - m.fr;
+    if (!fwd) return head + '平' + colNo(m.tc);
+    const n = Math.abs(fwd);
+    return head + (fwd > 0 ? '進' : '退') + ('NBA'.includes(t) ? colNo(m.tc) : isR ? CN[n - 1] : AR[n - 1]);
+  }
+  return { init, legal, make, inCheck, best, code, zh, NAME, CN, AR };
+})();
+
+// ======================= 畫面 =======================
+const M = 60, S = 57, R = 25, W = 576, H = 634;
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const stEl = document.getElementById('status'), logEl = document.getElementById('log');
+const params = new URLSearchParams(location.search);
+let mode = params.get('mode') === 'engine' ? 'engine' : 'duo';
+let s, hist, zhs, codes, sel, targets, last, over, thinking;
+document.querySelector(`input[value="${mode}"]`).checked = true;
+
+function reset() { s = X.init(); hist = []; zhs = []; codes = []; sel = null; targets = []; last = null; over = false; thinking = false; logEl.innerHTML = ''; after(); }
+const engineTurn = () => mode === 'engine' && s.turn === 'b';
+function after() {
+  const ms = X.legal(s);
+  if (!ms.length) { over = true; stEl.textContent = `絕殺！${s.turn === 'r' ? '黑方' : '紅方'}勝`; }
+  else stEl.textContent = `輪到${s.turn === 'r' ? '紅方' : '黑方'}走` + (engineTurn() ? '（電腦思考中…）' : '') + (X.inCheck(s, s.turn) ? ' · 將軍！' : '');
+  draw();
+  if (!over && engineTurn() && !thinking) { thinking = true; setTimeout(() => { const m = X.best(s, 2); thinking = false; if (m && engineTurn()) doMove(m); }, 300); }
+}
+function doMove(m) {
+  const t = X.zh(s, m); hist.push(s); zhs.push(t); codes.push(X.code(m));
+  const n = zhs.length, row = document.createElement('div');
+  row.textContent = `${Math.ceil(n / 2)}. ${n % 2 ? '紅' : '黑'} ${t}`; logEl.appendChild(row); logEl.scrollTop = 1e9;
+  s = X.make(s, m); last = m; sel = null; targets = []; after();
+}
+function draw() {
+  const px = c => M + c * S, py = r => M + r * S;
+  g.fillStyle = '#f3dfb8'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#7a4a1e'; g.lineWidth = 2;
+  for (let r = 0; r < 10; r++) { g.beginPath(); g.moveTo(px(0), py(r)); g.lineTo(px(8), py(r)); g.stroke(); }
+  for (let c = 0; c < 9; c++) { g.beginPath(); g.moveTo(px(c), py(0)); g.lineTo(px(c), py(c === 0 || c === 8 ? 9 : 4)); if (c && c !== 8) { g.moveTo(px(c), py(5)); g.lineTo(px(c), py(9)); } g.stroke(); }
+  g.lineWidth = 1; [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]].forEach(([a, b, c, d]) => { g.beginPath(); g.moveTo(px(b), py(a)); g.lineTo(px(d), py(c)); g.stroke(); });
+  g.fillStyle = '#7a4a1e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 26px KaiTi, "Kaiti TC", serif'; g.fillText('楚 河', px(2), py(4.5)); g.fillText('漢 界', px(6), py(4.5));
+  g.font = 'bold 17px Consolas, monospace'; for (let c = 0; c < 9; c++) g.fillText(X.AR[c], px(c), 22);
+  g.font = 'bold 17px "Microsoft JhengHei UI", sans-serif'; for (let c = 0; c < 9; c++) g.fillText(X.CN[8 - c], px(c), H - 20);
+  if (last) [[last.fr, last.fc], [last.tr, last.tc]].forEach(([r, c]) => { g.strokeStyle = '#ff4fa3'; g.lineWidth = 2; g.strokeRect(px(c) - R - 3, py(r) - R - 3, 2 * R + 6, 2 * R + 6); });
+  s.b.forEach((row, r) => row.forEach((p, c) => {
+    if (!p) return; const red = p === p.toUpperCase(), col = red ? '#c0392b' : '#222';
+    g.fillStyle = '#a8875a'; g.beginPath(); g.arc(px(c) + 2, py(r) + 3, R, 0, 7); g.fill();
+    g.fillStyle = '#fdf1d8'; g.beginPath(); g.arc(px(c), py(r), R, 0, 7); g.fill();
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(px(c), py(r), R, 0, 7); g.stroke();
+    g.lineWidth = 1; g.beginPath(); g.arc(px(c), py(r), R - 4, 0, 7); g.stroke();
+    if (sel && sel[0] === r && sel[1] === c) { g.strokeStyle = '#ff4fa3'; g.lineWidth = 4; g.beginPath(); g.arc(px(c), py(r), R + 4, 0, 7); g.stroke(); }
+    g.fillStyle = col; g.font = 'bold 24px KaiTi, "Kaiti TC", serif'; g.fillText(X.NAME[p], px(c), py(r) + 1);
+  }));
+  targets.forEach(m => { g.fillStyle = '#ff4fa3'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(px(m.tc), py(m.tr), 9, 0, 7); g.fill(); g.stroke(); });
+}
+cv.addEventListener('click', e => {
+  if (over || thinking || engineTurn()) return;
+  const rect = cv.getBoundingClientRect(), x = (e.clientX - rect.left) * W / rect.width, y = (e.clientY - rect.top) * H / rect.height;
+  const c = Math.round((x - M) / S), r = Math.round((y - M) / S);
+  if (r < 0 || r > 9 || c < 0 || c > 8 || Math.abs(x - (M + c * S)) > R + 4 || Math.abs(y - (M + r * S)) > R + 4) return;
+  const m = targets.find(q => q.tr === r && q.tc === c);
+  if (m) return doMove(m);
+  const p = s.b[r][c];
+  if (p && (p === p.toUpperCase() ? 'r' : 'b') === s.turn) { sel = [r, c]; targets = X.legal(s).filter(q => q.fr === r && q.fc === c); }
+  else { sel = null; targets = []; }
+  draw();
+});
+document.getElementById('nw').onclick = reset;
+document.getElementById('un').onclick = () => {
+  if (thinking || !hist.length) return;
+  const steps = mode === 'duo' ? 1 : (s.turn === 'r' ? 2 : 1);
+  for (let i = 0; i < steps && hist.length; i++) { s = hist.pop(); zhs.pop(); codes.pop(); logEl.lastChild && logEl.lastChild.remove(); }
+  sel = null; targets = []; last = null; over = false; after();
+};
+document.querySelectorAll('input[name=mode]').forEach(el => el.onchange = () => { mode = el.value; after(); });
+window.__xq = () => ({ turn: s.turn, mode, over, status: stEl.textContent, board: s.b.map(r => r.map(p => p || '.').join('')),
+  selected: sel, targets: targets.map(X.code), moves: codes.slice(), moves_zh: zhs.slice(),
+  canvas: (() => { const r = cv.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, margin: M, step: S, W, H }; })() });
+reset();
+</script>
+</body>
+</html>

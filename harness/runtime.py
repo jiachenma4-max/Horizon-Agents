@@ -20,6 +20,40 @@ def find_server(cfg):
     return Path(cands[0]) if cands else None
 
 
+PROFILE_CTX = (262144, 196608, 131072, 65536)
+
+
+def profiles(cfg, max_ctx=None):
+    """介面上的上下文方案：[{"ctx_size", "ubatch_size"}]，從長到短。
+    上下文越短，KV 快取和計算緩衝佔的顯存越少，--fit 就能把更多 MoE 專家留在 GPU，生成越快
+    （RTX 5080 Laptop 16GB 實測：256K 約 56、192K 約 61、128K 約 67 t/s）。
+    最長的那檔另有一個「小批次」版本（ubatch 減半）：生成快一點，但預填變慢。
+    max_ctx 預設是按這台硬體推薦的上下文；目前設定的值總會列出來。"""
+    r = cfg["runtime"]
+    batch = int(r.get("batch_size") or 2048)
+    if max_ctx is None:
+        from . import hardware as HW
+        max_ctx = HW.recommend(HW.cached())["runtime"]["ctx_size"]
+    top = max(int(max_ctx), int(r["ctx_size"]))
+    ctxs = sorted({c for c in PROFILE_CTX if c <= top} | {top, int(r["ctx_size"])}, reverse=True)
+    out = [{"ctx_size": c, "ubatch_size": batch} for c in ctxs]
+    if batch >= 1024:
+        out.insert(1, {"ctx_size": top, "ubatch_size": batch // 2})
+    cur = {"ctx_size": int(r["ctx_size"]), "ubatch_size": int(r.get("ubatch_size") or batch)}
+    if cur not in out:
+        out.append(cur)
+    return out
+
+
+def apply_profile(cfg, ctx_size, ubatch_size):
+    """寫入新的上下文 / ubatch，並讓 L1 預算跟著走：原本用滿上下文就繼續用滿，否則不超過新上下文。"""
+    r, b = cfg["runtime"], cfg["budget"]
+    old = int(r["ctx_size"])
+    r["ctx_size"], r["ubatch_size"] = int(ctx_size), int(ubatch_size)
+    l1 = int(b["l1_tokens"])
+    b["l1_tokens"] = int(ctx_size) if l1 >= old else min(l1, int(ctx_size))
+
+
 def build_args(cfg, vision=False):
     r = cfg["runtime"]
     exe = find_server(cfg)

@@ -693,8 +693,8 @@ async function runStream(turn, open, attached) {
       case "compact_done": place(notice("⟲", `已壓縮第 ${ev.turns[0]}–${ev.turns[1]} 輪：釋放 ${fmt(ev.freed)} tokens → 摘要 #${ev.summary_id}（${fmt(ev.summary_tokens)} tokens），原文 #${ev.archive_id}`)); loadMemories(); break;
       case "notice": place(notice("ⓘ", ev.text)); break;
       case "phase": setPhase(ev.text); break;
-      case "approval": { const c = approvalCard(ev); c._kind = ev.kind || "cloud"; approvals[ev.id] = c; place(c); setPhase({ exec: "等待你確認執行命令…", web: "等待你確認上網…", plugin: "等待你確認外掛調用…" }[c._kind] || "等待你確認雲端調用…"); break; }
-      case "approval_done": { const c = approvals[ev.id]; if (c) c._done(ev.allow); setPhase(!ev.allow ? "等待模型…" : { exec: "執行中…", web: "連線中…", plugin: "執行外掛…" }[c && c._kind] || "雲端思考中…"); break; }
+      case "approval": { const c = approvalCard(ev); c._kind = ev.kind || "cloud"; approvals[ev.id] = c; place(c); setPhase({ exec: "等待你確認執行命令…", web: "等待你確認上網…", plugin: "等待你確認外掛調用…", computer: "等待你確認操作視窗…" }[c._kind] || "等待你確認雲端調用…"); break; }
+      case "approval_done": { const c = approvals[ev.id]; if (c) c._done(ev.allow); setPhase(!ev.allow ? "等待模型…" : { exec: "執行中…", web: "連線中…", plugin: "執行外掛…", computer: "操作視窗中…" }[c && c._kind] || "雲端思考中…"); break; }
       case "step_discard": if (step) { if (step.think) step.think.remove(); if (step.text) step.text.remove(); } step = null; newStep(); break;
       case "injected": {
         let el = queued.get(ev.qid);
@@ -904,12 +904,12 @@ async function pollStatus() {
   const t = st.timings;
   $("#envSpeed").textContent = t && t.predicted_per_second ? `${t.predicted_per_second.toFixed(1)} t/s` + (t.draft_n ? ` · MTP ${Math.round((100 * t.draft_n_accepted) / t.draft_n)}%` : "") : "—";
   renderThermal(st.thermal);
+  renderProfile(st);
   if (S.cloud && S.cloud.mode !== st.cloud_mode) loadCloud();
   if (S.firstStatus) {
     S.firstStatus = false;
     renderFolderUI();
     $("#selEffort").value = st.generation.reasoning_effort || "high";
-    $("#selBudget").value = String(st.budget.l1_tokens);
   }
   if (st.setup_needed && !S.setupShown) openSetup(true);
   renderSessionsIfRunningChanged(st.running_session);
@@ -921,6 +921,40 @@ async function pollStatus() {
     } else if (S.busy !== !!st.busy) setBusy(!!st.busy);
   }
 }
+/* 上下文方案：只在選項或目前值變了才重建，避免每 3 秒輪詢把打開的下拉選單關掉 */
+const profileKey = (p) => `${p.ctx_size}/${p.ubatch_size}`;
+function renderProfile(st) {
+  const p = st.profile;
+  if (!p) return;
+  const sel = $("#selProfile"), opts = p.options || [];
+  const sig = opts.map(profileKey).join(",") + "|" + profileKey(p) + "|" + st.budget.l1_tokens;
+  if (sel.dataset.sig === sig) return;
+  sel.dataset.sig = sig;
+  const full = Math.max(...opts.map((o) => o.ubatch_size));
+  const shortest = Math.min(...opts.map((o) => o.ctx_size)), longest = Math.max(...opts.map((o) => o.ctx_size));
+  sel.innerHTML = opts.map((o) => {
+    const small = o.ubatch_size < full;
+    const tag = small ? " · 小批次" : o.ctx_size === longest ? "（最長）" : o.ctx_size === shortest ? "（最快）" : "";
+    return `<option value="${profileKey(o)}">${Math.round(o.ctx_size / 1024)}K${tag}</option>`;
+  }).join("");
+  sel.value = profileKey(p);
+  // L1 預算不能超過上下文；切換方案後後端會改 l1_tokens，這裏同步
+  for (const o of $("#selBudget").options) o.disabled = +o.value > p.ctx_size;
+  $("#selBudget").value = String(st.budget.l1_tokens);
+}
+async function changeProfile(e) {
+  const sel = e.target, [ctx, ub] = sel.value.split("/").map(Number), back = () => { sel.dataset.sig = ""; pollStatus(); };
+  if (S.busy) { toast("模型正在處理任務，等這一輪結束再切換"); return back(); }
+  const running = S.status && (S.status.managed || S.status.server.ok);
+  if (running && !confirm(`切換到 ${sel.selectedOptions[0].text} 會重啟模型（約 20 秒），目前的 KV 快取不會保留。繼續？`)) return back();
+  try {
+    const r = await api("/api/runtime/profile", { method: "POST", body: { ctx_size: ctx, ubatch_size: ub } });
+    toast((r.restarted ? "正在用新設定重啟模型：" : "已切換上下文：") + sel.selectedOptions[0].text, 4000);
+    refreshContext();
+  } catch (err) { toast(err.message, 5000); }
+  back();
+}
+
 let _lastRunning = null;
 function renderSessionsIfRunningChanged(r) { if (r !== _lastRunning) { _lastRunning = r; renderSessions(); } }
 
@@ -1356,6 +1390,7 @@ function approvalCard(ev) {
     exec: [`⌘ Qwen 想在本機執行命令`, `${esc(ev.model)}${why ? " · " + esc(why) : ""}`],
     web: [`🌐 ${esc(ev.provider)}`, esc(ev.model)],
     plugin: [`🧩 Qwen 想調用${esc(ev.provider)}`, `來自 plugins/${esc(ev.model)}`],
+    computer: [`🖱 Qwen 想${esc(ev.provider)}`, `程式 ${esc(ev.model)} · 允許後可以截圖、點擊、打字（只限這個視窗）`],
   }[kind] || [esc(ev.provider), esc(ev.model)];
   card.classList.add("k-" + kind);
   card.innerHTML = `<div class="ah">${head[0]}</div><div class="as">${head[1]}</div><pre></pre>
@@ -1546,6 +1581,7 @@ function bind() {
     setTimeout(pollStatus, 800);
   };
   $("#selEffort").onchange = (e) => api("/api/settings", { method: "POST", body: { generation: { reasoning_effort: e.target.value } } }).then(() => toast("思考強度：" + e.target.selectedOptions[0].text));
+  $("#selProfile").onchange = changeProfile;
   $("#selBudget").onchange = (e) => api("/api/settings", { method: "POST", body: { budget: { l1_tokens: +e.target.value } } }).then(() => { toast("L1 預算：" + e.target.selectedOptions[0].text); refreshContext(); });
 }
 

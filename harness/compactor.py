@@ -158,6 +158,27 @@ class Compactor:
         self.store.delete_memory(last["id"])
         return {"merged_id": mid, "count": len(old), "latest_id": nid}
 
+    def collapse_tool_results(self, session, name, keep_ids=(), title=None):
+        """一段完整的工作做完了（例如下完一局棋）：把這個工具之前的輸出各自收成第一行，全文合併成一份存進 L2。
+        做的時候不動（保持上下文完整、讓模型看得到前後關聯），做完才清理；只改一次，KV 快取也只重算一次。"""
+        msgs = self.store.messages(session["id"])
+        targets = [m for m in msgs if m["role"] == "tool" and m.get("name") == name and m["id"] not in keep_ids
+                   and not (m.get("meta") or {}).get("stub")]
+        if not targets:
+            return {"collapsed": 0, "freed": 0}
+        texts = [m["content"] if isinstance(m["content"], str) else json.dumps(m["content"], ensure_ascii=False) for m in targets]
+        full = "\n\n---\n\n".join(texts)
+        l2 = self.store.add_memory("L2", "tool_output", full, title=title or f"{name} 輸出合集（{len(targets)} 段）",
+                                   session_id=session["id"], project=session["project"], tokens=self.llm.count(full))
+        freed = 0
+        for m, text in zip(targets, texts):
+            line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")[:160]
+            stub = f"{line}（完整輸出已清理，原文 memory_read({l2})）"
+            freed += self.ctx.message_tokens(m) - self.llm.count(stub)
+            self.store.update_message(m["id"], content=stub, tokens=None,
+                                      meta={**(m.get("meta") or {}), "stub": True, "l2_id": l2})
+        return {"collapsed": len(targets), "freed": freed, "l2_id": l2}
+
     def evict_tool_results(self, session, min_tokens=400, include_current=False):
         """把 L1 裏的大段工具輸出換成存根，原文存進 L2。"""
         msgs = self.store.messages(session["id"])

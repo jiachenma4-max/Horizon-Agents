@@ -8,12 +8,16 @@
             "description": "把機械臂移到指定座標……",       # 寫清楚做什麼、什麼時候用，模型靠它決定要不要調用
             "parameters": {"type": "object", "properties": {...}, "required": [...]},  # JSON Schema
             "confirm": True,                           # 每次調用前彈確認卡片（動到真實設備的工具建議開）
+            "desk": False,                             # True：一步一個動作的操作類工具，下一步沿用桌面操作的思考上限
+                                                       #（computer.think_cap_tokens），避免每步長篇推演
+            "think_cap": 0,                            # desk 工具專用的更緊的思考上限（tokens），0 = 用 computer 的
             "fn": robot_move,                          # def robot_move(args: dict, ctx: dict) -> str 或 (str, extra)
         },
     ]
 
 ctx 裏有：session、folder（會話資料夾）、emit（發通知：ctx["emit"]({"type": "notice", "text": "..."})）、
-stop（有 is_set()，長任務要定期檢查，使用者按停止時盡快返回）、cfg、data_dir。
+stop（有 is_set()，長任務要定期檢查，使用者按停止時盡快返回）、cfg、data_dir、
+tools（內建工具物件：例如 tools.t_computer(session, "click", ...) 點擊，沿用使用者確認和借用滑鼠的流程）。
 
 - 檔名以 _ 開頭、或在子資料夾裏（例如 examples/）的不會載入；
 - 每輪開始時檢查檔案修改時間，改了就重新載入，不用重啟 Horizon；
@@ -68,7 +72,8 @@ class Plugins:
                     params = t.get("parameters") or {"type": "object", "properties": {}}
                     tools[name] = {"spec": {"type": "function", "function": {
                         "name": name, "description": t.get("description", ""), "parameters": params}},
-                        "fn": t["fn"], "confirm": bool(t.get("confirm")), "file": f.name}
+                        "fn": t["fn"], "confirm": bool(t.get("confirm")), "desk": bool(t.get("desk")),
+                        "think_cap": int(t.get("think_cap") or 0), "file": f.name}
             except Exception as e:  # noqa: BLE001
                 errors[f.name] = f"{type(e).__name__}: {e}"
                 traceback.print_exc()
