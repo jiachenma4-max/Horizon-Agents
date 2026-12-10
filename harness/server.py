@@ -518,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": f"資料夾不存在：{folder}"})
                 s = APP.store.create_session(body.get("title") or "新對話", body.get("project") or "預設專案",
                                              folder=str(Path(folder)) if folder else None)
+                if body.get("mode") in ("auto", "plan"):  # 新對話頁先選好的權限模式
+                    APP.agent.set_mode(s["id"], body["mode"])
+                    s = APP.store.get_session(s["id"])
                 return self._send(200, s)
             if p == "/api/cloud/settings":
                 c, sec = APP.cfg.setdefault("cloud", {}), APP.cfg.setdefault("security", {})
@@ -564,8 +567,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, APP.cloud.status())
             m = re.match(r"^/api/approvals/(\w+)$", p)
             if m:
-                ok = APP.agent.resolve_approval(m.group(1), body.get("allow"), body.get("remember"))
+                ok = APP.agent.resolve_approval(m.group(1), body.get("allow"), body.get("remember"),
+                                                mode=body.get("mode"), feedback=body.get("feedback"))
                 return self._send(200 if ok else 404, {"ok": ok})
+            m = re.match(r"^/api/sessions/(\w+)/mode$", p)
+            if m:
+                try:
+                    mode = APP.agent.set_mode(m.group(1), body.get("mode"))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, {"mode": mode})
             m = re.match(r"^/api/sessions/(\w+)/local_only$", p)
             if m:
                 s = APP.store.get_session(m.group(1))

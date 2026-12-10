@@ -101,6 +101,13 @@
         </div>
         <span class="meta-model" id="metaModel">Qwen4-35B-A3B</span>
         <button class="meta-toggle" id="btnLocalOnly" title="開啟後，這個會話絕不調用雲端模型"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>僅本地</span></button>
+        <label class="meta-select mode-select" id="modeWrap" title="權限模式（Shift+Tab 切換）：手動 = 需要時先問你；全自動 = 不問直接做；規劃 = 先探索、提計劃，你批准後再動手">權限
+          <select id="selMode">
+            <option value="ask">手動</option>
+            <option value="auto">全自動</option>
+            <option value="plan">規劃</option>
+          </select>
+        </label>
         <label class="meta-select">思考
           <select id="selEffort">
             <option value="xhigh">極高</option>

@@ -196,8 +196,9 @@ async function loadFolders() {
 async function enterDraft(folder) {
   detachStream();
   setBusy(!!(S.status && S.status.busy));
-  S.cur = null; S.curFolder = null;
+  S.cur = null; S.curFolder = null; S.draftMode = "ask";
   localStorage.removeItem("ha.cur");
+  renderMode();
   await loadFolders();
   if (folder) S.draftFolder = folder;
   $("#sessionTitle").textContent = "新對話";
@@ -579,7 +580,7 @@ async function send(opts = {}) {
   if (!S.cur) {
     // 第一條消息才真正建立會話，綁定在新對話頁選中的資料夾
     const f = S.draftFolder;
-    try { S.cur = await api("/api/sessions", { method: "POST", body: { folder: f?.path } }); }
+    try { S.cur = await api("/api/sessions", { method: "POST", body: { folder: f?.path, mode: S.draftMode } }); }
     catch (e) { toast(e.message, 4000); return; }
     S.curFolder = f;
     localStorage.setItem("ha.cur", S.cur.id);
@@ -693,8 +694,9 @@ async function runStream(turn, open, attached) {
       case "compact_done": place(notice("⟲", `已壓縮第 ${ev.turns[0]}–${ev.turns[1]} 輪：釋放 ${fmt(ev.freed)} tokens → 摘要 #${ev.summary_id}（${fmt(ev.summary_tokens)} tokens），原文 #${ev.archive_id}`)); loadMemories(); break;
       case "notice": place(notice("ⓘ", ev.text)); break;
       case "phase": setPhase(ev.text); break;
-      case "approval": { const c = approvalCard(ev); c._kind = ev.kind || "cloud"; approvals[ev.id] = c; place(c); setPhase({ exec: "等待你確認執行命令…", web: "等待你確認上網…", plugin: "等待你確認外掛調用…", computer: "等待你確認操作視窗…" }[c._kind] || "等待你確認雲端調用…"); break; }
-      case "approval_done": { const c = approvals[ev.id]; if (c) c._done(ev.allow); setPhase(!ev.allow ? "等待模型…" : { exec: "執行中…", web: "連線中…", plugin: "執行外掛…", computer: "操作視窗中…" }[c && c._kind] || "雲端思考中…"); break; }
+      case "approval": { const c = approvalCard(ev); c._kind = ev.kind || "cloud"; approvals[ev.id] = c; place(c); setPhase({ exec: "等待你確認執行命令…", web: "等待你確認上網…", plugin: "等待你確認外掛調用…", computer: "等待你確認操作視窗…", plan: "等待你批准計劃…" }[c._kind] || "等待你確認雲端調用…"); break; }
+      case "mode": if (S.cur && S.cur.id === S.live.sid) { S.cur.state = { ...(S.cur.state || {}), perm_mode: ev.mode }; renderMode(); } break;
+      case "approval_done": { const c = approvals[ev.id]; if (c) c._done(ev.allow, ev.mode); setPhase(!ev.allow ? "等待模型…" : { exec: "執行中…", web: "連線中…", plugin: "執行外掛…", computer: "操作視窗中…", plan: "等待模型…" }[c && c._kind] || "雲端思考中…"); break; }
       case "step_discard": if (step) { if (step.think) step.think.remove(); if (step.text) step.text.remove(); } step = null; newStep(); break;
       case "injected": {
         let el = queued.get(ev.qid);
@@ -1380,7 +1382,28 @@ async function openCloudSettings() {
     const rs = el.querySelector(".pr"); if (rs) rs.onclick = async () => { await api("/api/cloud/reset", { method: "POST", body: { provider: n } }); openCloudSettings(); };
   });
 }
+function planApprovalCard(ev) {
+  const card = h("div", "approval k-plan");
+  card.innerHTML = `<div class="ah">📋 Qwen 提交了計劃，等你批准</div><div class="as">批准後它會按計劃動手；不批准可以寫意見讓它改</div>
+    <div class="plan-body md"></div>
+    <textarea class="fb" placeholder="意見或補充要求（可不填）"></textarea>
+    <div class="acts"><button class="btn" data-a="revise">不批准，繼續規劃</button><button class="btn" data-a="ask">批准 · 手動確認</button><button class="btn primary" data-a="auto">批准 · 全自動執行</button></div>`;
+  card.querySelector(".plan-body").innerHTML = md(ev.text);
+  card.querySelector(".acts").onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const a = b.dataset.a, feedback = card.querySelector(".fb").value.trim();
+    if (a === "revise" && !feedback && !confirm("沒有寫意見，確定要讓它繼續規劃？")) return;
+    await api(`/api/approvals/${ev.id}`, { method: "POST", body: { allow: a !== "revise", mode: a === "revise" ? null : a, feedback } }).catch(() => {});
+  };
+  card._done = (allow, mode) => {
+    card.classList.add("done");
+    const fb = card.querySelector(".fb"); if (fb) fb.remove();
+    card.querySelector(".acts").innerHTML = `<span class="note">${allow ? (mode === "auto" ? "已批准 · 全自動執行" : "已批准 · 手動確認") : "未批准，繼續規劃"}</span>`;
+  };
+  return card;
+}
 function approvalCard(ev) {
+  if (ev.kind === "plan") return planApprovalCard(ev);
   const card = h("div", "approval");
   const f = ev.findings && Object.keys(ev.findings).length ? "已遮罩：" + Object.entries(ev.findings).map(([k, v]) => `${k}×${v}`).join("、") : "未發現需要遮罩的內容";
   const kind = ev.kind || "cloud";
@@ -1408,6 +1431,32 @@ function renderLocalOnly() {
   const on = !!(S.cur && S.cur.state && S.cur.state.local_only);
   $("#btnLocalOnly").classList.toggle("on", on);
   $("#btnLocalOnly").querySelector("span").textContent = on ? "僅本地 · 開" : "僅本地";
+  renderMode();
+}
+/* ================= 權限模式：手動 / 全自動 / 規劃 ================= */
+const MODES = ["ask", "auto", "plan"];
+const MODE_TOAST = {
+  ask: "手動模式：執行命令、上網、雲端調用前會先問你",
+  auto: "全自動模式：不再詢問，直接執行（格式化、關機這類不可挽回的操作仍會攔截）",
+  plan: "規劃模式：先探索、提出計劃，你批准後再動手",
+};
+S.draftMode = "ask";
+function curMode() { return S.cur ? ((S.cur.state && S.cur.state.perm_mode) || "ask") : S.draftMode; }
+function renderMode() {
+  const m = curMode();
+  $("#selMode").value = m;
+  const w = $("#modeWrap");
+  MODES.forEach((x) => w.classList.toggle("m-" + x, x === m));
+}
+async function setMode(mode, quiet) {
+  if (!MODES.includes(mode)) return;
+  if (S.cur) {
+    try { await api(`/api/sessions/${S.cur.id}/mode`, { method: "POST", body: { mode } }); }
+    catch (e) { toast(e.message, 4000); renderMode(); return; }
+    S.cur.state = { ...(S.cur.state || {}), perm_mode: mode };
+  } else S.draftMode = mode;
+  renderMode();
+  if (!quiet) toast(MODE_TOAST[mode], 3500);
 }
 
 /* ================= 引用 / 桌面程式體驗 ================= */
@@ -1484,6 +1533,11 @@ function bind() {
   $("#btnStop").onclick = () => S.cur && api(`/api/sessions/${S.cur.id}/stop`, { method: "POST" });
   $("#input").addEventListener("input", autosize);
   // Enter 發送（運行中 = 排隊補充）；Ctrl+Enter 在運行中 = 立即傳送
+  $("#selMode").onchange = (e) => setMode(e.target.value);
+  $("#input").addEventListener("keydown", (e) => {
+    // Shift+Tab 輪流切換權限模式（和 Claude Code 一樣）
+    if (e.key === "Tab" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); setMode(MODES[(MODES.indexOf(curMode()) + 1) % MODES.length]); }
+  });
   $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send({ now: e.ctrlKey || e.metaKey }); } });
   $("#input").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   const comp = $("#composer");

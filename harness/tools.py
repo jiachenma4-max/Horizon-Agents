@@ -48,6 +48,10 @@ TOOL_SPECS = [
         {"items": {"type": "array", "items": {"type": "object", "properties": {
             "content": S, "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]}},
             "required": ["content", "status"]}}}, ["items"]),
+    _fn("exit_plan_mode",
+        "只在「規劃模式」下用：探索完畢後提交計劃，請使用者批准。plan 用 Markdown 寫清楚要做什麼、改哪些檔案、怎麼改、怎麼驗證。"
+        "使用者批准後會切換到執行模式，你接著按計劃做；沒批准時會帶回意見，按意見修改後再提交。",
+        {"plan": S}, ["plan"]),
     _fn("fs_list", "列出目錄內容（L4 原始資料）。", {"path": S, "pattern": {**S, "description": "glob，如 *.py"}}, ["path"]),
     _fn("fs_read", "讀取文字檔，按行分段。大檔請用 start_line / max_lines 分段讀。",
         {"path": S, "start_line": I, "max_lines": {**I, "description": "預設 400"}}, ["path"]),
@@ -282,6 +286,49 @@ class ToolError(Exception):
     pass
 
 
+# ---------------- 權限模式（每個會話一個：state.perm_mode） ----------------
+# ask  手動：照舊，命令 / 上網 / 雲端 / 外掛 / 操作視窗按各自的規則彈卡片確認
+# auto 全自動：所有確認自動放行（攔截清單裏的不可挽回操作仍然一律攔下）
+# plan 規劃：只能看不能改，探索完用 exit_plan_mode 提交計劃，使用者批准後切到 auto 或 ask 執行
+PERM_MODES = ("ask", "auto", "plan")
+PERM_LABELS = {"ask": "手動", "auto": "全自動", "plan": "規劃"}
+# 規劃模式下可以直接用的工具（只讀，或只動 Harness 自己的記憶 / 工作區）
+PLAN_FREE_TOOLS = {
+    "memory_search", "memory_read", "memory_write", "memory_compact", "memory_pin", "memory_evict",
+    "state_save", "state_restore", "update_plan", "exit_plan_mode",
+    "fs_list", "fs_read", "fs_search", "view_image", "doc_read", "doc_digest",
+    "job_status", "web_fetch", "web_search", "ask_cloud", "browser_check",
+}
+PLAN_BROWSER_ACTIONS = {"open", "read", "screenshot", "scroll", "wait", "back", "close"}
+PLAN_COMPUTER_ACTIONS = {"windows", "screenshot", "look", "wait"}
+# 規劃模式下 run_command 只能跑這些唯讀命令（每一段都要是）
+PLAN_READONLY_CMDS = [
+    "dir", "ls", "type", "cat", "echo", "where", "whoami", "pwd", "tree", "findstr", "sort", "more",
+    "get-childitem", "gci", "get-content", "gc", "select-string", "sls", "measure-object", "measure",
+    "select-object", "select", "sort-object", "format-table", "ft", "format-list", "fl",
+    "out-string", "write-output", "test-path", "get-item", "resolve-path", "get-date", "get-location",
+    "join-path", "split-path", "convertto-json", "convertfrom-json",
+    "git status", "git diff", "git log", "git show", "git branch", "git ls-files", "git blame", "git remote -v",
+    "pip list", "pip show", "pip freeze", "python -m pip list", "python -m pip show", "python --version",
+    "node --version", "nvidia-smi",
+]
+PLAN_BLOCK_NOTE = ("目前是規劃模式：使用者批准計劃之前只能看、不能改。"
+                   "先把需要的資訊查清楚，然後用 exit_plan_mode 提交計劃，批准後再做這一步。")
+
+
+def plan_readonly_cmd(cmd):
+    """規劃模式的命令關卡：每一段都是唯讀命令，而且沒有重定向寫檔、腳本區塊、子命令。"""
+    from .executor import Executor
+    low = cmd.lower().replace("2>&1", "")
+    if re.search(r"[>{`]|\$\(|\b(remove-item|set-content|add-content|out-file|new-item|move-item|copy-item|rename-item)\b", low):
+        return False
+    for seg in Executor.segments(low):
+        seg = Executor.normalize(seg)
+        if not any(seg == a or seg.startswith(a + " ") for a in PLAN_READONLY_CMDS):
+            return False
+    return True
+
+
 class Tools:
     def __init__(self, store, llm, ctx, compactor, cfg, embedder=None, workspace=None, cloud=None, executor=None, plugins=None):
         self.store, self.llm, self.ctx, self.comp, self.cfg = store, llm, ctx, compactor, cfg
@@ -290,6 +337,7 @@ class Tools:
         self.workspace = workspace
         self.cloud = cloud
         self.approver = None  # Agent 每輪設定：approver(label, model, text, findings) -> bool
+        self.plan_gate = None  # Agent 每輪設定：plan_gate(plan) -> {"decision": "auto"|"ask"|"revise"|"none", "feedback"}
         self.emit = None
         self.stop = None      # Agent 每輪設定：有 is_set() 的物件，長任務（doc_digest）用來響應停止 / 立即補充
         self.between = None   # Agent 每輪設定：長任務每段之間調用（溫度守護）
@@ -327,6 +375,10 @@ class Tools:
 
     def run(self, session, name, args, turn):
         """返回 (text, extra)。extra 可能含 images（要附加的圖片）和 ui 事件數據。"""
+        if self.perm_mode(session) == "plan":
+            why = self._plan_block(session, name, args if isinstance(args, dict) else {})
+            if why:
+                raise ToolError(why)
         fn = getattr(self, "t_" + name, None)
         if fn is None and self.plugins and self.plugins.has(name):
             out = self._run_plugin(session, name, args if isinstance(args, dict) else {})
@@ -341,6 +393,61 @@ class Tools:
         if l2:
             extra = {**extra, "l2_id": l2}
         return text, extra
+
+    # ---------------- 權限模式 ----------------
+    def perm_mode(self, session):
+        try:
+            m = self.store.get_session(session["id"])["state"].get("perm_mode")
+        except (TypeError, KeyError, AttributeError):
+            return "ask"
+        return m if m in PERM_MODES else "ask"
+
+    def _plan_block(self, session, name, args):
+        """規劃模式下這個工具調用不能做時返回原因，可以做返回 None。"""
+        if name in PLAN_FREE_TOOLS:
+            return None
+        if name in ("fs_write", "fs_edit"):
+            # 筆記、計劃草稿可以寫在 Harness 自己的工作區；使用者的檔案要等批准
+            from .workspace import WS
+            try:
+                p = self._path(args.get("path"), session)
+            except ToolError:
+                return None  # 讓工具自己報路徑錯誤
+            ws = Path(WS).resolve()
+            if p == ws or ws in p.parents:
+                return None
+            return f"{PLAN_BLOCK_NOTE}（規劃模式只能寫在你的工作區 {ws}，例如 notes/。）"
+        if name == "run_command":
+            if plan_readonly_cmd(args.get("command") or ""):
+                return None
+            return f"{PLAN_BLOCK_NOTE}（規劃模式只能跑唯讀命令，例如 ls、Get-Content、git status / diff / log。）"
+        if name == "browser" and args.get("action") in PLAN_BROWSER_ACTIONS:
+            return None
+        if name == "computer" and args.get("action") in PLAN_COMPUTER_ACTIONS:
+            return None
+        return PLAN_BLOCK_NOTE
+
+    def t_exit_plan_mode(self, session, plan):
+        mode = self.perm_mode(session)
+        if mode != "plan":
+            return f"目前是{PERM_LABELS[mode]}模式，不在規劃模式，不需要提交計劃：直接按計劃執行。"
+        plan = (plan or "").strip()
+        if not plan:
+            raise ToolError("plan 不能是空的：寫清楚要做什麼、改哪些檔案、怎麼驗證")
+        st = self.store.get_session(session["id"])["state"]
+        st["plan_doc"] = plan
+        self.store.update_session(session["id"], state=st)
+        r = (self.plan_gate or (lambda p: {"decision": "none"}))(plan) or {}
+        d, fb = r.get("decision"), (r.get("feedback") or "").strip()
+        if d in ("auto", "ask"):
+            how = ("全自動模式：命令、改檔、上網都會自動放行，不用再徵求同意" if d == "auto"
+                   else "手動模式：需要確認的操作仍會請使用者確認")
+            return (f"使用者批准了計劃，已切換到{how}。" + (f"\n使用者補充：{fb}" if fb else "")
+                    + "\n現在開始執行：先用 update_plan 把計劃列成步驟，然後逐步做完並驗證。")
+        if d == "revise":
+            return ("使用者沒有批准這份計劃" + (f"，意見：{fb}" if fb else "（沒有附意見）")
+                    + "\n仍在規劃模式：按意見補充調查、修改計劃，再用 exit_plan_mode 重新提交。")
+        return "使用者還沒有回應這份計劃。結束這一輪，簡短說明計劃已提交、等待批准。"
 
     def _index(self, mid, title, content):
         if self.embedder:

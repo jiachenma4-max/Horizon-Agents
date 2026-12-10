@@ -446,6 +446,15 @@ pre.res .dh { color: var(--muted); }
 .approval.k-exec { border-color: #c98a2b; }
 .approval.k-web { border-color: #4a7fc1; }
 .approval.k-computer { border-color: #c1497f; }
+/* 權限模式：全自動用醒目的顏色提醒，規劃用藍色 */
+.mode-select.m-auto select { color: #c98a2b; font-weight: 600; }
+.mode-select.m-plan select { color: #4a7fc1; font-weight: 600; }
+.approval.k-plan { border-color: #4a7fc1; }
+.approval .plan-body { background: var(--code); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow: auto; margin: 0 0 10px; font-size: 14px; }
+.approval textarea.fb { width: 100%; box-sizing: border-box; min-height: 52px; resize: vertical; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; }
+.approval .acts { flex-wrap: wrap; }
+/* 底欄多了權限選單：空間不夠時模型名先縮成省略號，不要壓到資料夾名上 */
+.composer-meta .meta-model { flex: 0 1 auto; min-width: 0; }
 
 /* ---------- 雲端協作：可點擊的一行（DeepSeek） ---------- */
 button.cloud-btn { width: 100%; text-align: left; border-radius: 6px; }

@@ -145,13 +145,15 @@ class Agent:
             「本會話都允許」按 key（預設 = kind）分開記：允許了執行命令，不代表也允許上網。"""
             key = key or kind
             st = self.store.get_session(sid)["state"]
+            if st.get("perm_mode") == "auto":  # 全自動模式：不問，直接放行（攔截清單在更前面已經擋掉）
+                return True
             if kind == "cloud" and (not self.cfg.get("cloud", {}).get("confirm_each_call", True) or st.get("cloud_auto_approve")):
                 return True
             if (st.get("auto_approve") or {}).get(key):
                 return True
             aid = f"ap{int(time.time() * 1000)}"
             ev = threading.Event()
-            self.approvals[aid] = {"event": ev, "allow": False, "remember": False}
+            self.approvals[aid] = {"event": ev, "allow": False, "remember": False, "sid": sid, "kind": kind}
             emit({"type": "approval", "id": aid, "kind": kind, "provider": label, "model": model, "text": text[:8000],
                   "chars": len(text), "findings": findings})
             ev.wait(timeout=300)
@@ -167,13 +169,73 @@ class Agent:
             return bool(a.get("allow"))
         return approve
 
-    def resolve_approval(self, aid, allow, remember=False):
+    def resolve_approval(self, aid, allow, remember=False, mode=None, feedback=None):
         a = self.approvals.get(aid)
         if not a:
             return False
         a["allow"], a["remember"] = bool(allow), bool(remember)
+        a["mode"], a["feedback"] = mode, feedback
         a["event"].set()
         return True
+
+    # ---------------- 權限模式：手動 / 全自動 / 規劃 ----------------
+    def set_mode(self, sid, mode, emit=None):
+        """切換會話的權限模式。切到全自動時，這個會話正在等確認的卡片（計劃卡片除外）一併放行。"""
+        from .tools import PERM_MODES
+        if mode not in PERM_MODES:
+            raise ValueError(f"未知的模式：{mode}")
+        s = self.store.get_session(sid)
+        if not s:
+            raise ValueError("會話不存在")
+        st = s["state"]
+        st["perm_mode"] = mode
+        self.store.update_session(sid, state=st)
+        if mode == "auto":
+            for aid, a in list(self.approvals.items()):
+                if a.get("sid") == sid and a.get("kind") != "plan":
+                    self.resolve_approval(aid, True)
+        if emit:
+            emit({"type": "mode", "mode": mode})
+        return mode
+
+    def _make_plan_gate(self, sid, emit):
+        def gate(plan):
+            """規劃模式的 exit_plan_mode：把計劃交給使用者，等批准（批准時選擇接下來用全自動還是手動）。"""
+            aid = f"pl{int(time.time() * 1000)}"
+            ev = threading.Event()
+            self.approvals[aid] = {"event": ev, "allow": False, "remember": False, "sid": sid, "kind": "plan"}
+            emit({"type": "approval", "id": aid, "kind": "plan", "provider": "計劃", "model": "", "text": plan[:20000],
+                  "chars": len(plan), "findings": {}})
+            ev.wait(timeout=3600)  # 計劃要讀，等久一點
+            a = self.approvals.pop(aid, {})
+            if self.stop_event.is_set() or not ev.is_set():
+                emit({"type": "approval_done", "id": aid, "allow": False})
+                return {"decision": "none"}
+            mode = a.get("mode") if a.get("mode") in ("auto", "ask") else "ask"
+            if a.get("allow"):
+                self.set_mode(sid, mode, emit)
+                emit({"type": "approval_done", "id": aid, "allow": True, "mode": mode})
+                return {"decision": mode, "feedback": a.get("feedback")}
+            emit({"type": "approval_done", "id": aid, "allow": False})
+            return {"decision": "revise", "feedback": a.get("feedback")}
+        return gate
+
+    MODE_NOTES = {
+        "auto": ("[Harness] 目前是「全自動模式」：使用者授權你不經確認直接動手，命令、改檔、上網、外掛都會自動放行"
+                 "（格式化、關機這類不可挽回的操作仍會被攔截）。自主把任務做完：小的選擇用合理的預設，不要停下來徵求同意；"
+                 "只有真正缺少關鍵資訊，或操作有明顯風險（刪除大量資料、對外發送內容）時才停下來問。"),
+        "plan": ("[Harness] 目前是「規劃模式」：先探索、再提計劃，使用者批准之前不要修改任何東西。"
+                 "可以讀檔、搜尋、讀文件、上網查資料、跑唯讀命令（ls、Get-Content、git status / diff / log），"
+                 "筆記可以寫在你的工作區 notes/；不能改使用者的檔案、不能執行程式、不能操作視窗、不能調用外掛。"
+                 "弄清楚以後用 exit_plan_mode 提交一份具體的計劃（做什麼、改哪些檔案、怎麼改、怎麼驗證），等使用者批准。"
+                 "如果使用者只是問問題、不需要動手，直接回答即可，不用提交計劃。"),
+    }
+
+    def _mode_note(self, sid):
+        """當前模式的提示，附在對話末尾（不放系統提示：放那裏一切換模式整段 KV 快取就失效）。"""
+        mode = self.store.get_session(sid)["state"].get("perm_mode")
+        text = self.MODE_NOTES.get(mode)
+        return [{"role": "system", "content": text}] if text else []
 
     # ---------------- 溫度守護 ----------------
     def _thermal_wait(self, sid, emit):
@@ -346,6 +408,7 @@ class Agent:
             self.workspace.sync(session)
         self.tools.emit = emit
         self.tools.approver = self._make_approver(sid, emit)
+        self.tools.plan_gate = self._make_plan_gate(sid, emit)
         self.tools.computer_reset()  # 使用者發了新消息：解除桌面操作的緊急停止
         stop_ev, intr_ev = self.stop_event, self.interrupt
 
@@ -389,6 +452,7 @@ class Agent:
             emit({"type": "context", "stats": stats})
             effort = gen.get("reasoning_effort")
             cap = min(think_cap or desk_cap, desk_cap) if (desk_mode and desk_cap) else think_cap
+            api = api + self._mode_note(sid)  # 模式每一步重新讀：使用者可以在任務中途切換
             if think_retry:
                 # 上一次這一步思考失控被中止：在對話末尾附一句提示再做（附在末尾不影響前面的 KV 快取）；
                 # 連續兩次失控才降低思考強度（改強度會讓整段重新預填，所以放在最後手段）

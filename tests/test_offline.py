@@ -195,6 +195,118 @@ class TestTools(unittest.TestCase):
         self.assertIn("攔截", self.t.t_run_command(self.s, "shutdown /s /t 0"))
 
 
+class FakeStore:
+    """只有權限模式測試用到的兩個方法：會話狀態放在記憶體裏。"""
+    def __init__(self, state=None):
+        self.state = state or {}
+
+    def get_session(self, sid):
+        return {"id": sid, "state": json.loads(json.dumps(self.state))}
+
+    def update_session(self, sid, state=None, **kw):
+        if state is not None:
+            self.state = state
+
+
+class TestPermModes(unittest.TestCase):
+    def setUp(self):
+        self.dir = TMP / "modes"
+        self.dir.mkdir(exist_ok=True)
+        self.t = make_tools()
+        self.t.store = FakeStore({"perm_mode": "plan"})
+        self.s = session(self.dir)
+
+    def test_plan_blocks_writes(self):
+        p = self.dir / "x.txt"
+        with self.assertRaisesRegex(ToolError, "規劃模式"):
+            self.t.run(self.s, "fs_write", {"path": str(p), "content": "a"}, 1)
+        self.assertFalse(p.exists())
+        for name, args in [("run_python", {"code": "print(1)"}), ("job_stop", {"job_id": "j"}),
+                           ("browser", {"action": "click", "x": 1, "y": 1}), ("computer", {"action": "type", "text": "a"})]:
+            with self.assertRaisesRegex(ToolError, "規劃模式"):
+                self.t.run(self.s, name, args, 1)
+
+    def test_plan_allows_reading_and_workspace_notes(self):
+        (self.dir / "r.txt").write_text("hello", encoding="utf-8")
+        self.assertIsNone(self.t._plan_block(self.s, "fs_read", {"path": str(self.dir / "r.txt")}))
+        from harness.workspace import WS
+        self.assertIsNone(self.t._plan_block(self.s, "fs_write", {"path": str(Path(WS) / "notes" / "plan.md")}))
+        self.assertIsNone(self.t._plan_block(self.s, "browser", {"action": "read"}))
+
+    def test_plan_readonly_commands(self):
+        from harness.tools import plan_readonly_cmd
+        for ok in ["git status", "git diff HEAD~1 | Select-String foo", "ls", "Get-Content a.txt -TotalCount 20", "git log --oneline 2>&1"]:
+            self.assertTrue(plan_readonly_cmd(ok), ok)
+        for bad in ["python a.py", "echo hi > a.txt", "ls | ForEach-Object { Remove-Item $_ }", "git push",
+                    "Get-ChildItem; Remove-Item a.txt", "cat $(rm a)", "npm install"]:
+            self.assertFalse(plan_readonly_cmd(bad), bad)
+        with self.assertRaisesRegex(ToolError, "唯讀命令"):
+            self.t.run(self.s, "run_command", {"command": "pip install requests"}, 1)
+
+    def test_exit_plan_mode(self):
+        got = []
+        self.t.plan_gate = lambda plan: got.append(plan) or {"decision": "auto", "feedback": "先做 A"}
+        text, _ = self.t.run(self.s, "exit_plan_mode", {"plan": "1. 改 a.py"}, 1)
+        self.assertEqual(got, ["1. 改 a.py"])
+        self.assertIn("批准", text)
+        self.assertIn("先做 A", text)
+        self.t.plan_gate = lambda plan: {"decision": "revise", "feedback": "太粗"}
+        self.assertIn("太粗", self.t.run(self.s, "exit_plan_mode", {"plan": "x"}, 1)[0])
+        self.t.store.state["perm_mode"] = "auto"
+        self.assertIn("不在規劃模式", self.t.run(self.s, "exit_plan_mode", {"plan": "x"}, 1)[0])
+
+    def agent(self, state):
+        from harness.agent import Agent
+        a = Agent.__new__(Agent)  # 不啟動模型、不建工具：只測權限相關的方法
+        a.store, a.cfg, a.approvals, a.stop_event = FakeStore(state), {"cloud": {}}, {}, threading.Event()
+        return a
+
+    def test_auto_mode_skips_approvals(self):
+        events = []
+        a = self.agent({"perm_mode": "auto"})
+        approve = a._make_approver("s1", events.append)
+        self.assertTrue(approve("x", "m", "pip install x", {}, kind="exec"))
+        self.assertTrue(approve("x", "m", "q", {}, kind="cloud"))
+        self.assertEqual(events, [])  # 沒彈卡片
+
+    def test_switch_to_auto_releases_pending_card(self):
+        events = []
+        a = self.agent({"perm_mode": "ask"})
+        approve = a._make_approver("s1", events.append)
+        res = []
+        th = threading.Thread(target=lambda: res.append(approve("x", "m", "pip install x", {}, kind="exec")))
+        th.start()
+        for _ in range(100):
+            if a.approvals:
+                break
+            time.sleep(0.02)
+        a.set_mode("s1", "auto")
+        th.join(5)
+        self.assertEqual(res, [True])
+        self.assertEqual(a.store.state["perm_mode"], "auto")
+        with self.assertRaises(ValueError):
+            a.set_mode("s1", "yolo")
+
+    def test_plan_gate_approve_switches_mode(self):
+        events = []
+        a = self.agent({"perm_mode": "plan"})
+        gate = a._make_plan_gate("s1", events.append)
+        res = []
+        th = threading.Thread(target=lambda: res.append(gate("計劃內容")))
+        th.start()
+        for _ in range(100):
+            if a.approvals:
+                break
+            time.sleep(0.02)
+        aid = next(iter(a.approvals))
+        self.assertEqual(events[0]["kind"], "plan")
+        a.resolve_approval(aid, True, mode="auto", feedback="好")
+        th.join(5)
+        self.assertEqual(res[0]["decision"], "auto")
+        self.assertEqual(a.store.state["perm_mode"], "auto")
+        self.assertIn({"type": "mode", "mode": "auto"}, events)
+
+
 class TestSearchEngines(unittest.TestCase):
     def tools_with(self, keys, codex=False, cfg_web=None):
         class Creds:

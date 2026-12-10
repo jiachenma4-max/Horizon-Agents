@@ -106,6 +106,10 @@ To build the launcher and the installer yourself: `launcher\build.cmd` and `inst
 - **Prompt-cache friendly layout**: stable parts (system prompt, tool definitions) come first, so llama.cpp's prefix cache hits across turns and chats.
 - **Tools**: memory, plans, file read / write / edit, document reading (PDF, Word, Excel, PowerPoint), long-document digest, image viewing,
   local execution (`run_command` / `run_python` with an allowlist and confirmations), headless browser checks, web fetch / search, plugins.
+- **Permission modes** (per chat; the "Permissions" menu under the input box, or **Shift+Tab**): **Ask** (default) asks before commands,
+  web access, cloud calls, plugins and window control; **Auto** runs without asking (the block list for irreversible operations such as
+  formatting or shutdown still applies); **Plan** is read-only exploration that ends with an `exit_plan_mode` plan you approve
+  (then continue in Auto or Ask) or send back with feedback.
 - **Cloud advisors (optional)**: Claude, GPT or Codex can be consulted when the local model is unsure — behind a network preflight, region policy,
   privacy masking, your confirmation, a circuit breaker and an audit log. Without them, everything runs locally.
 - **Thermal guard**: GPU / CPU / RAM / SSD temperatures; pauses between inference steps when a limit is exceeded, and aborts the current step if the GPU runs far too hot.
